@@ -1,5 +1,7 @@
 use core::fmt::Display;
 
+use bevy_math::Dir2;
+
 /// The four cardinal directions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Direction {
@@ -26,7 +28,7 @@ impl Direction {
     ];
 
     /// Turn right from the current direction.
-    pub fn turn_right(self) -> Self {
+    pub const fn turn_right(self) -> Self {
         match self {
             Direction::Up => Direction::Right,
             Direction::Right => Direction::Down,
@@ -36,7 +38,7 @@ impl Direction {
     }
 
     /// Turn left from the current direction.
-    pub fn turn_left(self) -> Self {
+    pub const fn turn_left(self) -> Self {
         match self {
             Direction::Up => Direction::Left,
             Direction::Right => Direction::Up,
@@ -46,7 +48,7 @@ impl Direction {
     }
 
     /// Reverse the current direction.
-    pub fn reverse(self) -> Self {
+    pub const fn reverse(self) -> Self {
         match self {
             Direction::Up => Direction::Down,
             Direction::Right => Direction::Left,
@@ -55,13 +57,31 @@ impl Direction {
         }
     }
 
+    /// Reverse vertical directions.
+    pub const fn reverse_vertical(self) -> Self {
+        match self {
+            Direction::Left | Direction::Right => self,
+            Direction::Up => Direction::Down,
+            Direction::Down => Direction::Up,
+        }
+    }
+
+    /// Reverse horizontal directions.
+    pub const fn reverse_horizontal(self) -> Self {
+        match self {
+            Direction::Up | Direction::Down => self,
+            Direction::Left => Direction::Right,
+            Direction::Right => Direction::Left,
+        }
+    }
+
     /// Check if the direction is vertical.
-    pub fn is_vertical(self) -> bool {
+    pub const fn is_vertical(self) -> bool {
         matches!(self, Direction::Up | Direction::Down)
     }
 
     /// Check if the direction is horizontal.
-    pub fn is_horizontal(self) -> bool {
+    pub const fn is_horizontal(self) -> bool {
         matches!(self, Direction::Right | Direction::Left)
     }
 }
@@ -76,6 +96,17 @@ impl Display for Direction {
         };
 
         write!(f, "{}", s)
+    }
+}
+
+impl From<Direction> for Dir2 {
+    fn from(direction: Direction) -> Self {
+        match direction {
+            Direction::Up => Dir2::NORTH,
+            Direction::Right => Dir2::EAST,
+            Direction::Down => Dir2::SOUTH,
+            Direction::Left => Dir2::WEST,
+        }
     }
 }
 

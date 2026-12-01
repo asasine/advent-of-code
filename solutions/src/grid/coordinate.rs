@@ -1,8 +1,9 @@
-use super::{Direction, Rectangle};
+use super::{Direction, Rectangle, Step};
 use core::fmt;
+use thiserror::Error;
 
 /// A coordinate on a 2D grid.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Coordinate {
     pub x: usize,
     pub y: usize,
@@ -10,6 +11,9 @@ pub struct Coordinate {
 
 impl Coordinate {
     /// Try and move a coordinate in a direction.
+    ///
+    /// Note that this assumes a coordinate system where the origin `(0, 0)` is at the top-left corner and `y` increases
+    /// downwards.
     pub fn try_move(&self, other: Direction) -> Option<Self> {
         match other {
             Direction::Up => self.y.checked_sub(1).map(|y| Self { x: self.x, y }),
@@ -23,6 +27,24 @@ impl Coordinate {
             }),
             Direction::Left => self.x.checked_sub(1).map(|x| Self { x, y: self.y }),
         }
+    }
+
+    /// Try and move a coordinate in a direction by a certain number of steps.
+    ///
+    /// Returns [`Ok`] if the coordinate can be moved the specified number of steps in the given
+    /// direction, otherwise returns [`Err`] with the last valid coordinate.
+    pub fn try_move_by(&self, Step { direction, count }: Step) -> Result<Self, TryMoveByError> {
+        let mut current = *self;
+        for step in 0..count {
+            current = current
+                .try_move(direction)
+                .ok_or(TryMoveByError::OutOfBounds {
+                    last_valid: current,
+                    remaining_steps: count - step,
+                })?;
+        }
+
+        Ok(current)
     }
 
     /// Try and move a coordinate in a direction, staying within the rectangle.
@@ -112,6 +134,22 @@ impl fmt::Display for Coordinate {
     }
 }
 
+#[derive(Error, Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TryMoveByError {
+    /// Attempted to move out of bounds, with the last valid coordinate and the remaining number of
+    /// steps remaining after reaching the last valid coordinate.
+    #[error(
+        "Attempted to move out of bounds: last valid coordinate {last_valid}, remaining steps {remaining_steps}"
+    )]
+    OutOfBounds {
+        /// The last valid coordinate before going out of bounds.
+        last_valid: Coordinate,
+
+        /// The number of steps remaining after reaching the last valid coordinate.
+        remaining_steps: usize,
+    },
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -127,6 +165,58 @@ mod tests {
         );
         assert_eq!(c.try_move(Direction::Down), Some(Coordinate { x: 0, y: 1 }));
         assert_eq!(c.try_move(Direction::Left), None);
+    }
+
+    #[test]
+    fn test_try_move_by() {
+        let c = Coordinate { x: 1, y: 1 };
+        for direction in Direction::ALL {
+            assert_eq!(
+                c.try_move_by(Step {
+                    direction,
+                    count: 1
+                })
+                .unwrap(),
+                c.try_move(direction).unwrap()
+            );
+        }
+
+        assert_eq!(
+            c.try_move_by(Step {
+                direction: Direction::Up,
+                count: 2
+            }),
+            Err(TryMoveByError::OutOfBounds {
+                last_valid: Coordinate { x: 1, y: 0 },
+                remaining_steps: 1
+            })
+        );
+
+        assert_eq!(
+            c.try_move_by(Step {
+                direction: Direction::Right,
+                count: 2
+            }),
+            Ok(Coordinate { x: 3, y: 1 })
+        );
+        assert_eq!(
+            c.try_move_by(Step {
+                direction: Direction::Down,
+                count: 2
+            }),
+            Ok(Coordinate { x: 1, y: 3 })
+        );
+
+        assert_eq!(
+            c.try_move_by(Step {
+                direction: Direction::Left,
+                count: 3
+            }),
+            Err(TryMoveByError::OutOfBounds {
+                last_valid: Coordinate { x: 0, y: 1 },
+                remaining_steps: 2
+            })
+        );
     }
 
     #[test]

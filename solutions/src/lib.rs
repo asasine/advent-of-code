@@ -53,6 +53,7 @@ where
 pub mod cmp;
 pub mod grid;
 pub mod iter;
+pub mod parse;
 
 pub mod num {
     //! Utilities for working with numbers.

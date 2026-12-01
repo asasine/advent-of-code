@@ -13,8 +13,8 @@ fn part1(input: &str) -> usize {
     coordinates
         .iter()
         .copied()
-        .tuple_combinations()
-        .map(|(a, b)| Rectangle { a, b })
+        .array_combinations()
+        .map(|[a, b]| Rectangle { a, b })
         .inspect(|rectangle| trace!(?rectangle))
         .map(|r| r.area())
         .inspect(|area| trace!(area))
@@ -36,8 +36,8 @@ fn part2(input: &str) -> usize {
     let all_rectangles = coordinates
         .iter()
         .copied()
-        .tuple_combinations()
-        .map(|(a, b)| Rectangle { a, b })
+        .array_combinations()
+        .map(|[a, b]| Rectangle { a, b })
         .inspect(|rectangle| trace!(?rectangle))
         .sorted_unstable_by_key(|r| r.area())
         .rev()

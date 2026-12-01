@@ -165,8 +165,8 @@ impl Connections {
             .flat_map(|clique| {
                 clique
                     .iter()
-                    .tuple_combinations()
-                    .map(|(&a, &b, &c)| Clique::from_iter([a, b, c]))
+                    .array_combinations()
+                    .map(|[&a, &b, &c]| Clique::from_iter([a, b, c]))
             })
             .collect()
     }
@@ -174,7 +174,7 @@ impl Connections {
     fn cliques_of_three_with_t_computers(&self) -> HashSet<Clique> {
         self.cliques_of_three()
             .into_iter()
-            .filter(|clique| clique.0 .0 == 't' || clique.1 .0 == 't' || clique.2 .0 == 't')
+            .filter(|clique| clique.0.0 == 't' || clique.1.0 == 't' || clique.2.0 == 't')
             .collect()
     }
 

@@ -161,7 +161,7 @@ impl City {
 
         // for every pair of antennas with the same frequency, get the location of the cell that's collinear with them.
         for (frequency, locations) in self.frequencies_to_locations.iter() {
-            for (a, b) in locations.iter().tuple_combinations() {
+            for [a, b] in locations.iter().array_combinations() {
                 let delta = {
                     let delta = a - b;
                     if a + delta == *b { -delta } else { delta }
@@ -189,7 +189,7 @@ impl City {
 
         // for every pair of antennas with the same frequency, get the location of the cells that are collinear with them and in the grid's bounds.
         for (frequency, locations) in self.frequencies_to_locations.iter() {
-            for (a, b) in locations.iter().tuple_combinations() {
+            for [a, b] in locations.iter().array_combinations() {
                 let delta = {
                     let delta = a - b;
                     if a + delta == *b { -delta } else { delta }

@@ -35,13 +35,31 @@ impl Coordinate {
     /// direction, otherwise returns [`Err`] with the last valid coordinate.
     pub fn try_move_by(&self, Step { direction, count }: Step) -> Result<Self, TryMoveByError> {
         let mut current = *self;
-        for step in 0..count {
-            current = current
-                .try_move(direction)
-                .ok_or(TryMoveByError::OutOfBounds {
-                    last_valid: current,
-                    remaining_steps: count - step,
-                })?;
+        let (axis, increasing) = match direction {
+            Direction::Up => (&mut current.y, false),
+            Direction::Right => (&mut current.x, true),
+            Direction::Down => (&mut current.y, true),
+            Direction::Left => (&mut current.x, false),
+        };
+
+        let available = if increasing {
+            usize::MAX - *axis
+        } else {
+            *axis
+        };
+
+        let distance = count.min(available);
+        if increasing {
+            *axis += distance;
+        } else {
+            *axis -= distance;
+        }
+
+        if count > available {
+            return Err(TryMoveByError::OutOfBounds {
+                last_valid: current,
+                remaining_steps: count - available,
+            });
         }
 
         Ok(current)

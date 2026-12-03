@@ -126,6 +126,11 @@ impl Coordinate {
         (self.x as isize - other.x as isize).unsigned_abs()
             + (self.y as isize - other.y as isize).unsigned_abs()
     }
+
+    /// Get a square of the given `size` with this coordinate as the top-left corner.
+    pub fn square(&self, size: usize) -> Rectangle {
+        Rectangle::square(*self, size)
+    }
 }
 
 impl fmt::Display for Coordinate {
@@ -155,7 +160,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_try_move() {
+    fn try_move() {
         let c = Coordinate { x: 0, y: 0 };
 
         assert_eq!(c.try_move(Direction::Up), None);
@@ -168,7 +173,7 @@ mod tests {
     }
 
     #[test]
-    fn test_try_move_by() {
+    fn try_move_by() {
         let c = Coordinate { x: 1, y: 1 };
         for direction in Direction::ALL {
             assert_eq!(
@@ -220,7 +225,7 @@ mod tests {
     }
 
     #[test]
-    fn test_try_move_within() {
+    fn try_move_within() {
         let rect = Rectangle {
             a: Coordinate { x: 0, y: 0 },
             b: Coordinate { x: 2, y: 2 },
@@ -306,5 +311,13 @@ mod tests {
 
         assert_eq!(c1.manhattan(c2), 7);
         assert_eq!(c2.manhattan(c1), 7);
+    }
+
+    #[test]
+    fn square() {
+        let top_left = Coordinate { x: 1, y: 1 };
+        let square = top_left.square(3);
+        assert_eq!(square.a, top_left);
+        assert_eq!(square.b, Coordinate { x: 3, y: 3 });
     }
 }

@@ -1,4 +1,4 @@
-use super::{Coordinate, Direction};
+use super::Coordinate;
 
 /// A rectangle defined by two coordinates.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -8,6 +8,17 @@ pub struct Rectangle {
 }
 
 impl Rectangle {
+    /// Construct a square rectangle with the given `top_left` corner and `size`.
+    pub fn square(top_left: Coordinate, size: usize) -> Self {
+        Self {
+            a: top_left,
+            b: Coordinate {
+                x: top_left.x + size - 1,
+                y: top_left.y + size - 1,
+            },
+        }
+    }
+
     /// Check if a coordinate is within the rectangle.
     pub fn contains(&self, c: Coordinate) -> bool {
         c.x >= self.a.x && c.x <= self.b.x && c.y >= self.a.y && c.y <= self.b.y
@@ -27,48 +38,41 @@ impl Rectangle {
     pub fn area(&self) -> usize {
         self.width() * self.height()
     }
-}
 
-impl IntoIterator for Rectangle {
-    type Item = Coordinate;
-    type IntoIter = RectIterator;
+    /// The top-left corner of the rectangle.
+    pub fn top_left(&self) -> Coordinate {
+        self.a
+    }
 
-    fn into_iter(self) -> Self::IntoIter {
-        RectIterator {
-            rect: self,
-            current: Some(self.a),
+    /// The top-right corner of the rectangle.
+    pub fn top_right(&self) -> Coordinate {
+        Coordinate {
+            x: self.b.x,
+            y: self.a.y,
         }
     }
-}
 
-pub struct RectIterator {
-    rect: Rectangle,
-    current: Option<Coordinate>,
-}
+    /// The bottom-right corner of the rectangle.
+    pub fn bottom_right(&self) -> Coordinate {
+        self.b
+    }
 
-impl Iterator for RectIterator {
-    type Item = Coordinate;
+    /// The bottom-left corner of the rectangle.
+    pub fn bottom_left(&self) -> Coordinate {
+        Coordinate {
+            x: self.a.x,
+            y: self.b.y,
+        }
+    }
 
-    fn next(&mut self) -> Option<Self::Item> {
-        let next = match self.current {
-            None => None,
-            Some(current) => current
-                .try_move_within(Direction::Right, self.rect)
-                .or_else(|| {
-                    let next = Coordinate {
-                        x: self.rect.a.x,
-                        y: current.y + 1,
-                    };
-
-                    if self.rect.contains(next) {
-                        Some(next)
-                    } else {
-                        None
-                    }
-                }),
-        };
-
-        std::mem::replace(&mut self.current, next)
+    /// Returns the corners of the rectangle, starting from the top-left corner and proceeding clockwise.
+    pub fn corners(&self) -> [Coordinate; 4] {
+        [
+            self.top_left(),
+            self.top_right(),
+            self.bottom_right(),
+            self.bottom_left(),
+        ]
     }
 }
 
@@ -77,7 +81,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_contains() {
+    fn square() {
+        let top_left = Coordinate { x: 1, y: 1 };
+        let square = Rectangle::square(top_left, 3);
+        assert_eq!(square.a, top_left);
+        assert_eq!(square.b, Coordinate { x: 3, y: 3 });
+    }
+
+    #[test]
+    fn contains() {
         let rect = Rectangle {
             a: Coordinate { x: 0, y: 0 },
             b: Coordinate { x: 2, y: 2 },
@@ -89,7 +101,7 @@ mod tests {
     }
 
     #[test]
-    fn test_width() {
+    fn width() {
         let rect = Rectangle {
             a: Coordinate { x: 0, y: 0 },
             b: Coordinate { x: 2, y: 2 },
@@ -99,7 +111,7 @@ mod tests {
     }
 
     #[test]
-    fn test_height() {
+    fn height() {
         let rect = Rectangle {
             a: Coordinate { x: 0, y: 0 },
             b: Coordinate { x: 2, y: 2 },
@@ -109,17 +121,16 @@ mod tests {
     }
 
     #[test]
-    fn test_into_iter() {
+    fn corners() {
         let rect = Rectangle {
             a: Coordinate { x: 0, y: 0 },
-            b: Coordinate { x: 1, y: 1 },
+            b: Coordinate { x: 3, y: 3 },
         };
 
-        let mut iter = rect.into_iter();
-        assert_eq!(iter.next(), Some(Coordinate { x: 0, y: 0 }));
-        assert_eq!(iter.next(), Some(Coordinate { x: 1, y: 0 }));
-        assert_eq!(iter.next(), Some(Coordinate { x: 0, y: 1 }));
-        assert_eq!(iter.next(), Some(Coordinate { x: 1, y: 1 }));
-        assert_eq!(iter.next(), None);
+        let [tl, tr, br, bl] = rect.corners();
+        assert_eq!(tl, rect.top_left());
+        assert_eq!(tr, rect.top_right());
+        assert_eq!(bl, rect.bottom_left());
+        assert_eq!(br, rect.bottom_right());
     }
 }

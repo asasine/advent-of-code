@@ -169,7 +169,12 @@ impl Garden {
     fn find_regions(&self) -> HashSet<Region> {
         let mut regions = HashSet::new();
         let mut visited = HashSet::<Coordinate>::new();
-        let mut remaining = self.grid.extent().into_iter().collect::<HashSet<_>>();
+        let mut remaining = self
+            .grid
+            .extent()
+            .corners()
+            .into_iter()
+            .collect::<HashSet<_>>();
         while !remaining.is_empty() {
             let c = *remaining.iter().next().unwrap();
             if let Some(region) = self.find_region(c) {

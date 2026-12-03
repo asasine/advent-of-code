@@ -125,6 +125,16 @@ impl<T> Grid<T> {
             })
             .flatten()
     }
+
+    /// Enumerate over the cells for the in-bound `coordinates` of the given iterator.
+    pub fn enumerater_over(
+        &self,
+        coordinates: impl IntoIterator<Item = Coordinate>,
+    ) -> impl Iterator<Item = (Coordinate, &T)> {
+        coordinates
+            .into_iter()
+            .filter_map(move |c| self.get(c).map(|t| (c, t)))
+    }
 }
 
 impl<T: Display> Display for Grid<T> {
@@ -144,11 +154,15 @@ impl<T: Display> Display for Grid<T> {
 mod tests {
     use super::*;
 
+    /// Returns a 3x3 grid of integers in row-major order.
+    fn grid() -> Grid<i32> {
+        let cells = vec![vec![1, 2, 3], vec![4, 5, 6], vec![7, 8, 9]];
+        Grid::new(cells)
+    }
+
     #[test]
     fn get() {
-        let cells = vec![vec![1, 2, 3], vec![4, 5, 6], vec![7, 8, 9]];
-
-        let grid = Grid::new(cells);
+        let grid = grid();
 
         assert_eq!(grid.get(Coordinate { x: 0, y: 0 }), Some(&1));
         assert_eq!(grid.get(Coordinate { x: 2, y: 2 }), Some(&9));
@@ -157,9 +171,7 @@ mod tests {
 
     #[test]
     fn get_mut() {
-        let cells = vec![vec![1, 2, 3], vec![4, 5, 6], vec![7, 8, 9]];
-
-        let mut grid = Grid::new(cells);
+        let mut grid = grid();
         assert_eq!(grid.get_mut(Coordinate { x: 0, y: 0 }), Some(&mut 1));
         assert_eq!(grid.get_mut(Coordinate { x: 2, y: 2 }), Some(&mut 9));
         assert_eq!(grid.get_mut(Coordinate { x: 3, y: 3 }), None);
@@ -170,9 +182,7 @@ mod tests {
 
     #[test]
     fn extent() {
-        let cells = vec![vec![1, 2, 3], vec![4, 5, 6], vec![7, 8, 9]];
-
-        let grid = Grid::new(cells);
+        let grid = grid();
 
         assert_eq!(
             grid.extent(),
@@ -185,15 +195,16 @@ mod tests {
 
     #[test]
     fn into_cells() {
-        let cells = vec![vec![1, 2, 3], vec![4, 5, 6], vec![7, 8, 9]];
-        let grid = Grid::new(cells.clone());
-        assert_eq!(grid.into_cells(), cells);
+        let grid = grid();
+        assert_eq!(
+            grid.into_cells(),
+            vec![vec![1, 2, 3], vec![4, 5, 6], vec![7, 8, 9]]
+        );
     }
 
     #[test]
     fn enumerate() {
-        let cells = vec![vec![1, 2, 3], vec![4, 5, 6], vec![7, 8, 9]];
-        let grid = Grid::new(cells);
+        let grid = grid();
 
         let mut iter = grid.enumerate();
         assert_eq!(iter.next(), Some((Coordinate { x: 0, y: 0 }, &1)));
@@ -211,8 +222,7 @@ mod tests {
 
     #[test]
     fn enumerate_mut() {
-        let cells = vec![vec![1, 2, 3], vec![4, 5, 6], vec![7, 8, 9]];
-        let mut grid = Grid::new(cells);
+        let mut grid = grid();
 
         let mut iter = grid.enumerate_mut();
         let next = iter.next();
@@ -273,5 +283,23 @@ GHI"#,
             Err('A') => {}
             Err(c) => panic!("Expected error with 'A', got '{}'", c),
         }
+    }
+
+    #[test]
+    fn enumerater_over() {
+        let grid = grid();
+
+        let coords = vec![
+            Coordinate { x: 0, y: 0 },
+            Coordinate { x: 1, y: 1 },
+            Coordinate { x: 2, y: 2 },
+            Coordinate { x: 3, y: 3 }, // out of bounds
+        ];
+
+        let mut iter = grid.enumerater_over(coords);
+        assert_eq!(iter.next(), Some((Coordinate { x: 0, y: 0 }, &1)));
+        assert_eq!(iter.next(), Some((Coordinate { x: 1, y: 1 }, &5)));
+        assert_eq!(iter.next(), Some((Coordinate { x: 2, y: 2 }, &9)));
+        assert_eq!(iter.next(), None);
     }
 }

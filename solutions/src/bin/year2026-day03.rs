@@ -127,17 +127,9 @@ impl Forest {
 
     /// Determines if all the given `coordinates` are trees.
     fn is_tree(&self, coordinates: impl IntoIterator<Item = Coordinate>) -> bool {
-        let Some(cells) = self
-            .0
-            .enumerater_over(coordinates)
-            .map(|(_, t)| *t)
-            .collect_array()
-        else {
-            return false;
-        };
-
-        trace!(?cells);
-        cells == [Cell::Tree; 4]
+        coordinates
+            .into_iter()
+            .all(|c| self.0.get(c) == Some(&Cell::Tree))
     }
 }
 

@@ -51,9 +51,40 @@ impl Forest {
 
     /// Count the number of rotated tree squares in the forest.
     fn count_tree_rotated_squares(&self) -> usize {
+        // v1: check all rotated squares by trying all possible roots and sizes (O(N^4))
+        // self.0
+        //     .enumerate()
+        //     .map(|(c, _)| self.tree_rotated_squares(c))
+        //     .sum()
+
+        // v1: iterate pairs of trees
+        // each pair makes one side of a square, and the other two can be calculated directly
         self.0
             .enumerate()
-            .map(|(c, _)| self.tree_rotated_squares(c))
+            .filter_map(|(c, &cell)| if cell == Cell::Tree { Some(c) } else { None })
+            .array_combinations()
+            .filter(|[p, q]| q.x > p.x)
+            // don't need to check for "is below" because enumerate() is row-major
+            .filter_map(|[p, q]| {
+                let dx = q.x - p.x;
+                let dy = q.y - p.y;
+                let r = Coordinate {
+                    x: q.x.checked_sub(dy)?,
+                    y: q.y.checked_add(dx)?,
+                };
+
+                let s = Coordinate {
+                    x: p.x.checked_sub(dy)?,
+                    y: p.y.checked_add(dx)?,
+                };
+
+                if self.0.extent().contains(r) && self.0.extent().contains(s) {
+                    Some([p, q, r, s])
+                } else {
+                    None
+                }
+            })
+            .map(|corners| self.is_tree(corners) as usize)
             .sum()
     }
 

@@ -9,6 +9,22 @@ pub struct Step {
 }
 
 impl Step {
+    /// Turn the step's direction 90 degrees to the left.
+    pub const fn turn_left(self) -> Self {
+        Self {
+            direction: self.direction.turn_left(),
+            count: self.count,
+        }
+    }
+
+    /// Turn the step's direction 90 degrees to the right.
+    pub const fn turn_right(self) -> Self {
+        Self {
+            direction: self.direction.turn_right(),
+            count: self.count,
+        }
+    }
+
     /// Reverse the direction of this step.
     pub const fn reverse(self) -> Self {
         Self {

@@ -145,19 +145,21 @@ impl Barcode {
         // first k program length in 1..=n that is valid is the minimum
         let n = self.0.len();
         for k in 1..n {
-            // slots[_] is a set of of the possible colors in B[b] for all i
-            let mut slots = (0..k).map(|i| {
-                self.0
-                    .iter()
-                    .copied()
-                    .skip(i)
-                    .step_by(k)
-                    // can ignore ? positions
-                    .filter_map(InputColor::color)
-                    .unique()
-            });
+            // an instruction slot i is valid if the corresponding barcode positions have 0 or 1 valid colors.
+            let is_slot_valid = |i: usize| {
+                // B[b] for all b=k*r+i for all r
+                let barcode_slot_group = self.0.iter().skip(i).step_by(k);
 
-            if slots.all(|slot| slot.count() <= 1) {
+                // ignore ? inputs
+                let mut colors = barcode_slot_group.copied().filter_map(InputColor::color);
+
+                // valid if there's 0 or 1 colors
+                colors.all_equal()
+            };
+
+            // an instruction length is valid if all of its slots are valid
+            let valid = (0..k).all(is_slot_valid);
+            if valid {
                 return k;
             }
         }

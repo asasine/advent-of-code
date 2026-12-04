@@ -2,8 +2,9 @@
 //!
 //! https://adventofcode.com/2026/day/4
 
+use itertools::Itertools;
 use nom::lib::std;
-use std::{collections::HashSet, str::FromStr};
+use std::str::FromStr;
 use tracing::instrument;
 
 #[instrument(skip(input), level = "debug")]
@@ -93,6 +94,15 @@ impl std::fmt::Display for InputColor {
     }
 }
 
+impl InputColor {
+    fn color(self) -> Option<Color> {
+        match self {
+            Self::Any => None,
+            Self::Color(color) => Some(color),
+        }
+    }
+}
+
 #[derive(Debug)]
 struct Barcode(Vec<InputColor>);
 
@@ -135,22 +145,19 @@ impl Barcode {
         // first k program length in 1..=n that is valid is the minimum
         let n = self.0.len();
         for k in 1..n {
-            let mut slots = Vec::from_fn(k, |_| HashSet::with_capacity(6));
-            'r: for r in 0.. {
-                for i in 0..k {
-                    let b = k * r + i;
-                    let Some(&b) = self.0.get(b) else {
-                        // past the end of B
-                        break 'r;
-                    };
+            // slots[_] is a set of of the possible colors in B[b] for all i
+            let mut slots = (0..k).map(|i| {
+                self.0
+                    .iter()
+                    .copied()
+                    .skip(i)
+                    .step_by(k)
+                    // can ignore ? positions
+                    .filter_map(InputColor::color)
+                    .unique()
+            });
 
-                    if let InputColor::Color(c) = b {
-                        slots[i].insert(c);
-                    }
-                }
-            }
-
-            if slots.iter().all(|slot| slot.len() <= 1) {
+            if slots.all(|slot| slot.count() <= 1) {
                 return k;
             }
         }

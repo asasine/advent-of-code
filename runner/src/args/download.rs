@@ -51,8 +51,6 @@ impl Args {
             ])
             .status()
             .map(exit_code_from_status)
-            .map_err(|e| Cli::command().error(ErrorKind::Io, e))?;
-
-        Ok(ExitCode::SUCCESS)
+            .map_err(|e| Cli::command().error(ErrorKind::Io, e))
     }
 }

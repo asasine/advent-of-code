@@ -10,10 +10,7 @@ use core::{
     str::FromStr,
 };
 use regex::{Captures, Regex};
-use std::{
-    collections::{HashSet, vec_deque::VecDeque},
-    sync::LazyLock,
-};
+use std::{collections::vec_deque::VecDeque, sync::LazyLock};
 use tracing::{debug, instrument};
 
 static RE: LazyLock<Regex> = LazyLock::new(|| {
@@ -26,7 +23,7 @@ fn part1(input: &str) -> usize {
     debug!("{}", buttons);
     buttons
         .every_reachable_screen(Some(3))
-        .iter()
+        .into_iter()
         .inspect(|screen| debug!(?screen))
         .map(|s| s.0 as u64)
         .sum::<u64>() as usize
@@ -37,7 +34,7 @@ fn part2(input: &str) -> usize {
     let buttons: Buttons = input.parse().unwrap();
     buttons
         .every_reachable_screen(None)
-        .iter()
+        .into_iter()
         .map(|s| s.0 as u64)
         .sum::<u64>() as usize
 }
@@ -132,9 +129,15 @@ impl Display for Buttons {
 
 impl Buttons {
     /// Determines every reachable [`Screen`], optionally by some maximum number of presses.
-    fn every_reachable_screen(&self, max_presses: Option<usize>) -> HashSet<Screen> {
+    fn every_reachable_screen(
+        &self,
+        max_presses: Option<usize>,
+    ) -> impl IntoIterator<Item = Screen> {
         let mut queue = VecDeque::from([(Screen(0), 0)]);
-        let mut seen = HashSet::from([Screen(0)]);
+
+        // Screen::apply() ensures the max is 9999 so no need to allocate a HashSet
+        let mut seen = [false; 10_000];
+        seen[0] = true;
         while let Some((screen, presses)) = queue.pop_front() {
             if max_presses.is_some_and(|max| presses >= max) {
                 continue;
@@ -142,13 +145,20 @@ impl Buttons {
 
             for &button in self.0.iter() {
                 let next = screen.apply(button);
-                if seen.insert(next) {
+                if let Some(seen @ false) = seen.get_mut(next.0 as usize) {
+                    *seen = true;
                     queue.push_back((next, presses + 1));
                 }
             }
         }
 
-        seen
+        seen.into_iter().enumerate().filter_map(|(screen, seen)| {
+            if seen {
+                Some(Screen(screen as u16))
+            } else {
+                None
+            }
+        })
     }
 }
 
@@ -183,7 +193,7 @@ trait NumberExt {
     /// Return a new number with any `a` replaced with `b`.
     ///
     /// # Panic
-    /// Panics if either `a` or `b` are not in `[0, 9]`.
+    /// Panics if either `a` or `b` are not in `[0, 9]`, or the result exceeds `u16::MAX`.
     fn replace_digits(self, a: u8, b: u8) -> Self;
 
     /// Remove the rightmost digit. Floors at 0.
@@ -192,37 +202,40 @@ trait NumberExt {
 
 impl NumberExt for u16 {
     fn into_octal(self) -> Self {
-        // let mut octal = 0;
-        // let mut num = self;
-        // let mut scale = 1;
-        // while num > 0 {
-        //     let remainder = num.rem_euclid(8);
-        //     octal += remainder * scale;
-        //     num /= 10;
-        //     scale *= 10;
-        // }
-
-        // octal
-
-        // naive but it works
-        let digits = format!("{:o}", self).to_string();
-        digits.parse().unwrap()
-    }
-
-    fn replace_digits(self, a: u8, b: u8) -> Self {
-        let a = char::from_digit(a as u32, 10).unwrap();
-        let b = char::from_digit(b as u32, 10).unwrap();
-        let num = self.to_string();
-        let mut new = String::new();
-        for char in num.chars() {
-            if char == a {
-                new.push(b);
-            } else {
-                new.push(char);
+        let mut num = self;
+        let mut result = 0;
+        let mut place = 1;
+        while num > 0 {
+            result += (num % 8) * place;
+            num /= 8;
+            if num > 0 {
+                place *= 10;
             }
         }
 
-        new.parse().unwrap()
+        result
+    }
+
+    fn replace_digits(self, a: u8, b: u8) -> Self {
+        assert!(a <= 9, "a must be in [0, 9]");
+        assert!(b <= 9, "a must be in [0, 9]");
+        let a = u32::from(a);
+        let b = u32::from(b);
+        let mut num = u32::from(self);
+        let mut result = 0;
+        let mut place = 1;
+
+        loop {
+            let digit = num % 10;
+            result += if digit == a { b } else { digit } * place;
+            num /= 10;
+            if num == 0 {
+                break;
+            }
+            place *= 10;
+        }
+
+        Self::try_from(result).expect("digit replacement exceeds u16::MAX")
     }
 
     fn backspace(self) -> Self {

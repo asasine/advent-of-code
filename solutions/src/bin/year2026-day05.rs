@@ -9,13 +9,8 @@ use core::{
     num::{NonZeroU8, ParseIntError},
     str::FromStr,
 };
-use regex::{Captures, Regex};
-use std::{collections::vec_deque::VecDeque, sync::LazyLock};
+use std::collections::vec_deque::VecDeque;
 use tracing::{debug, instrument};
-
-static RE: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"\[(?<replace>(?<a>\d)->(?<b>\d))|(?:(?<append>\d+))|(?:\*(?<multiply>\d+))|(?:/(?<divide>\d+))|(?<octal>oct)|(?<backspace>bksp)\] ?").unwrap()
-});
 
 #[instrument(skip(input), level = "debug")]
 fn part1(input: &str) -> usize {
@@ -53,40 +48,27 @@ enum Button {
     Backspace,
 }
 
-impl<'a> TryFrom<Captures<'a>> for Button {
-    type Error = TryFromCaptureError;
+impl FromStr for Button {
+    type Err = ParseIntError;
 
-    fn try_from(capture: Captures<'a>) -> Result<Self, Self::Error> {
-        if let Some(append) = capture.name("append") {
-            let a = append.as_str().parse()?;
-            Ok(Self::Append(a))
-        } else if let Some(multiply) = capture.name("multiply") {
-            let a = multiply.as_str().parse()?;
-            Ok(Self::Multiply(a))
-        } else if let Some(divide) = capture.name("divide") {
-            let a = divide.as_str().parse()?;
-            Ok(Self::Divide(a))
-        } else if let Some(_replace) = capture.name("replace") {
-            let a = capture.name("a").unwrap().as_str().parse()?;
-            let b = capture.name("b").unwrap().as_str().parse()?;
-            Ok(Self::Replace(a, b))
-        } else if let Some(_octal) = capture.name("octal") {
-            Ok(Self::Octal)
-        } else if let Some(_backspace) = capture.name("backspace") {
-            Ok(Self::Backspace)
-        } else {
-            Err(TryFromCaptureError::MissingCaptureGroup)
-        }
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let s = s.trim().trim_start_matches('[').trim_end_matches(']');
+        let b = match s {
+            "oct" => Self::Octal,
+            "bksp" => Self::Backspace,
+            s if s.starts_with('*') => Self::Multiply(s[1..].parse()?),
+            s if s.starts_with('/') => Self::Divide(s[1..].parse()?),
+            s => {
+                if let Some((a, b)) = s.split_once("->") {
+                    Self::Replace(a.parse()?, b.parse()?)
+                } else {
+                    Self::Append(s.parse()?)
+                }
+            }
+        };
+
+        Ok(b)
     }
-}
-
-#[derive(Debug, thiserror::Error)]
-enum TryFromCaptureError {
-    #[error("An expected capture group was missing")]
-    MissingCaptureGroup,
-
-    #[error("An invalid integer was provided")]
-    InvalidInteger(#[from] ParseIntError),
 }
 
 impl Display for Button {
@@ -112,8 +94,7 @@ impl FromStr for Buttons {
     type Err = !;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let buttons = RE.captures_iter(s).flat_map(Button::try_from).collect();
-        Ok(Self(buttons))
+        Ok(Self(s.split(' ').flat_map(Button::from_str).collect()))
     }
 }
 

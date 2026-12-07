@@ -1,0 +1,215 @@
+//! Day 7: Lava Flows
+//!
+//! https://adventofcode.com/2026/day/7
+
+use bevy_math::{IVec2, U64Vec2};
+use core::{
+    borrow::Borrow,
+    fmt::{Debug, Display},
+    num::ParseIntError,
+    str::FromStr,
+};
+use std::collections::HashMap;
+use tracing::{debug, info, instrument};
+
+#[instrument(skip(input), level = "debug")]
+fn part1(input: &str) -> usize {
+    let instructions: Instructions = input.parse().unwrap();
+    debug!("{}", instructions);
+    let shovel = instructions.find("SHOVEL");
+    info!(?shovel);
+    0
+}
+
+#[instrument(skip(input), level = "debug")]
+fn part2(input: &str) -> usize {
+    let instructions: Instructions = input.parse().unwrap();
+    let x = instructions.find("X");
+    info!(?x);
+    0
+}
+
+fn main() {
+    solutions::main(part1, part2);
+}
+
+struct Instructions {
+    original: Vec<Instruction>,
+    lookup: HashMap<Name, Location>,
+}
+
+impl FromStr for Instructions {
+    type Err = !;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(s.lines().flat_map(Instruction::from_str).collect())
+    }
+}
+
+impl FromIterator<Instruction> for Instructions {
+    fn from_iter<I: IntoIterator<Item = Instruction>>(iter: I) -> Self {
+        let original: Vec<_> = iter.into_iter().collect();
+        let lookup = original
+            .iter()
+            .cloned()
+            .map(|Instruction { name, location }| (name, location))
+            .collect();
+
+        Self { original, lookup }
+    }
+}
+
+impl Display for Instructions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        for line in self.original.iter() {
+            writeln!(f, "{}", line)?;
+        }
+
+        Ok(())
+    }
+}
+
+impl Instructions {
+    /// Find the location of `source`
+    fn find<Q>(&self, source: &Q) -> U64Vec2
+    where
+        Name: Borrow<Q>,
+        Q: core::hash::Hash + Eq + Debug + ?Sized,
+    {
+        let location = self.lookup.get(source).ok_or(source.borrow()).unwrap();
+
+        match location {
+            Location::Absolute(absolute) => *absolute,
+            Location::Relative(offset, name) => {
+                (self.find::<Name>(name).as_i64vec2() + offset.as_i64vec2()).as_u64vec2()
+            }
+            Location::Between(a, b) => {
+                let a = self.find::<Name>(a);
+                let b = self.find::<Name>(b);
+                (a + b) / 2
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Instruction {
+    name: Name,
+    location: Location,
+}
+
+impl FromStr for Instruction {
+    type Err = ParseLocationError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        let (name, s) = s
+            .split_once(" is ")
+            .ok_or(ParseLocationError::UnexpectedFormat)?;
+
+        Ok(Self {
+            name: name.parse().into_ok(),
+            location: s.parse()?,
+        })
+    }
+}
+
+impl Display for Instruction {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} is {}", self.name, self.location)
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+struct Name(String);
+
+impl FromStr for Name {
+    type Err = !;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        Ok(Self(s.to_string()))
+    }
+}
+
+impl Display for Name {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.0)
+    }
+}
+
+impl Borrow<str> for Name {
+    fn borrow(&self) -> &str {
+        self.0.borrow()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum Location {
+    Absolute(U64Vec2),
+    Relative(IVec2, Name),
+    Between(Name, Name),
+}
+
+impl FromStr for Location {
+    type Err = ParseLocationError;
+
+    fn from_str(s: &str) -> Result<Self, Self::Err> {
+        use ParseLocationError::*;
+        if let Some((_, s)) = s.split_once("at ") {
+            let (a, b) = s.split_once(',').ok_or(UnexpectedFormat)?;
+            Ok(Self::Absolute(U64Vec2 {
+                x: a.parse()?,
+                y: b.parse()?,
+            }))
+        } else if let Some((_, s)) = s.split_once("between ") {
+            let (a, b) = s.split_once(" and ").ok_or(UnexpectedFormat)?;
+            Ok(Self::Between(a.parse().into_ok(), b.parse().into_ok()))
+        } else {
+            let (s, other) = s.split_once(" from ").ok_or(UnexpectedFormat)?;
+            let (a, b) = s.split_once(',').ok_or(UnexpectedFormat)?;
+            Ok(Self::Relative(
+                IVec2 {
+                    x: a.parse()?,
+                    y: b.parse()?,
+                },
+                other.parse().into_ok(),
+            ))
+        }
+    }
+}
+
+impl Display for Location {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Absolute(U64Vec2 { x, y }) => write!(f, "at {},{}", x, y),
+            Self::Relative(IVec2 { x, y }, name) => write!(f, "{:+},{:+} from {}", x, y, name),
+            Self::Between(a, b) => write!(f, "between {} and {}", a, b),
+        }
+    }
+}
+
+#[derive(Debug, thiserror::Error)]
+enum ParseLocationError {
+    #[error("The input was an unexpected format")]
+    UnexpectedFormat,
+    #[error("Could not parse integer: {0}")]
+    ParseInt(#[from] ParseIntError),
+}
+
+#[cfg(test)]
+mod tests {
+    use solutions::setup_tracing;
+
+    use super::*;
+    #[test]
+    fn part1_example() {
+        setup_tracing();
+        let input = include_str!("../../data/examples/2026/07/1.txt");
+        assert_eq!(0, part1(input));
+    }
+
+    #[test]
+    fn part2_example() {
+        let input = include_str!("../../data/examples/2026/07/1.txt");
+        assert_eq!(0, part2(input));
+    }
+}

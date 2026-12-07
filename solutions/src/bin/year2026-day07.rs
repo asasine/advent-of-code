@@ -11,6 +11,10 @@ use core::{
 };
 use std::collections::HashMap;
 use tracing::{debug, info, instrument};
+use z3::{
+    Solver,
+    ast::{Int, Real},
+};
 
 #[instrument(skip(input), level = "debug")]
 fn part1(input: &str) -> usize {
@@ -24,8 +28,54 @@ fn part1(input: &str) -> usize {
 #[instrument(skip(input), level = "debug")]
 fn part2(input: &str) -> usize {
     let instructions: Instructions = input.parse().unwrap();
-    let x = instructions.find("X");
-    info!(?x);
+    let solver = Solver::new();
+    fn coordinates(name: &Name) -> (Real, Real) {
+        (
+            Real::new_const(format!("{name}_x")),
+            Real::new_const(format!("{name}_y")),
+        )
+    }
+
+    for Instruction { name, location } in &instructions.original {
+        let (x, y) = coordinates(name);
+        match location {
+            Location::Absolute(position) => {
+                solver.assert(x.eq(Int::from_u64(position.x).to_real()));
+                solver.assert(y.eq(Int::from_u64(position.y).to_real()));
+            }
+            Location::Relative(offset, other) => {
+                let (other_x, other_y) = coordinates(other);
+                let dx = Int::from_i64(offset.x.into()).to_real();
+                let dy = Int::from_i64(offset.y.into()).to_real();
+                solver.assert(x.eq(other_x + dx));
+                solver.assert(y.eq(other_y + dy));
+            }
+            Location::Between(a, b) => {
+                let (a_x, a_y) = coordinates(a);
+                let (b_x, b_y) = coordinates(b);
+                let two = Real::from_rational(2, 1);
+                solver.assert((&x * &two).eq(a_x + b_x));
+                solver.assert((&y * &two).eq(a_y + b_y));
+            }
+        }
+    }
+
+    // match solver.check() {
+    //     z3::SatResult::Sat => {}
+    //     z3::SatResult::Unknown => panic!("Location instructions contradict each other."),
+    //     z3::SatResult::Unsat => {
+    //         panic!("Solver could not decide: {:?}", solver.get_reason_unknown())
+    //     }
+    // }
+
+    let (x, y) = coordinates(&Name("X".into()));
+    let xy = solver
+        .check_and_get_model([x.to_int(), y.to_int()], false)
+        .unwrap()
+        .map(|i| i.as_u64().unwrap());
+
+    let coordinate = U64Vec2::from(xy);
+    info!(?coordinate);
     0
 }
 

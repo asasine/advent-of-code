@@ -2,7 +2,8 @@
 //!
 //! https://adventofcode.com/2024/day/23
 
-use core::fmt;
+use aoc_graph::{CliqueExt, Graph, OutEdges, Undirected, Vertices};
+use core::{convert::Infallible, fmt, ops::ControlFlow};
 use std::{
     collections::{HashMap, HashSet},
     str::FromStr,
@@ -159,16 +160,18 @@ impl Connections {
     }
 
     fn cliques_of_three(&self) -> HashSet<Clique> {
-        self.maximal_cliques()
-            .iter()
-            .filter(|clique| clique.len() >= 3)
-            .flat_map(|clique| {
+        let mut triples = HashSet::new();
+        let _ = self.maximal_cliques(|clique| {
+            triples.extend(
                 clique
                     .iter()
-                    .array_combinations()
-                    .map(|[&a, &b, &c]| Clique::from_iter([a, b, c]))
-            })
-            .collect()
+                    .copied()
+                    .array_combinations::<3>()
+                    .map(Clique::from_iter),
+            );
+            ControlFlow::<Infallible>::Continue(())
+        });
+        triples
     }
 
     fn cliques_of_three_with_t_computers(&self) -> HashSet<Clique> {
@@ -179,74 +182,39 @@ impl Connections {
     }
 
     /// Finds the largest maximal clique in the graph.
-    fn maximal_clique(&self) -> HashSet<Computer> {
-        let cliques = self.maximal_cliques();
-        cliques
-            .into_iter()
-            .max_by_key(|clique| clique.len())
-            .unwrap()
-    }
-
-    /// Finds maximal cliques in a graph using the [Bron-Kerbosch algorithm]([Bron-Kerbosch algorithm](https://en.wikipedia.org/wiki/Bron%E2%80%93Kerbosch_algorithm).
-    fn maximal_cliques(&self) -> Vec<HashSet<Computer>> {
-        let mut p = self.computers.clone();
-        let mut x = HashSet::new();
-        let mut cliques = Vec::new();
-
-        // BronKerbosch3: order by degeneracy
-        let r = self
-            .computers
-            .iter()
-            .sorted_by_key(|c| self.connections_by_computer[c].len())
-            .rev();
-
-        for v in r {
-            let v_neighbors = &self.connections_by_computer[v];
-            self.maximal_cliques_impl(
-                HashSet::from([*v]),
-                &p & v_neighbors,
-                &x & v_neighbors,
-                &mut cliques,
-            );
-
-            p.remove(v);
-            x.insert(*v);
-        }
-
-        debug!("{} maximal cliques", cliques.len());
-        trace!("maximal cliques: {:?}", cliques);
-        cliques
-    }
-
-    /// Finds maximal cliques in a graph using the [Bron-Kerbosch algorithm](https://en.wikipedia.org/wiki/Bron%E2%80%93Kerbosch_algorithm).
-    fn maximal_cliques_impl(
-        &self,
-        r: HashSet<Computer>,
-        mut p: HashSet<Computer>,
-        mut x: HashSet<Computer>,
-        cliques: &mut Vec<HashSet<Computer>>,
-    ) {
-        if p.is_empty() && x.is_empty() {
-            cliques.push(r);
-            return;
-        }
-
-        // BronKerbosch2: use a pivot to reduce the number of recursive calls
-        let pivot = p.union(&x).next().unwrap();
-        for v in &p - &self.connections_by_computer[pivot] {
-            let v_neighbors = &self.connections_by_computer[&v];
-            self.maximal_cliques_impl(
-                &r | &HashSet::from([v]),
-                &p & v_neighbors,
-                &x & v_neighbors,
-                cliques,
-            );
-
-            p.remove(&v);
-            x.insert(v);
-        }
+    fn maximal_clique(&self) -> Vec<Computer> {
+        let mut largest = Vec::new();
+        let _ = self.maximal_cliques(|clique| {
+            if clique.len() >= largest.len() {
+                let mut candidate = clique.to_vec();
+                candidate.sort_unstable();
+                if candidate.len() > largest.len() || candidate < largest {
+                    largest = candidate;
+                }
+            }
+            ControlFlow::<Infallible>::Continue(())
+        });
+        largest
     }
 }
+
+impl Graph for Connections {
+    type Vertex = Computer;
+}
+impl Vertices for Connections {
+    fn vertices(&self) -> impl Iterator<Item = Computer> {
+        self.computers.iter().copied()
+    }
+}
+impl OutEdges for Connections {
+    type Edge<'g> = ();
+    fn out_edges<'g>(&'g self, &from: &Computer) -> impl Iterator<Item = (Computer, ())> + use<'g> {
+        self.connections_by_computer[&from]
+            .iter()
+            .filter_map(move |&v| (v != from).then_some((v, ())))
+    }
+}
+impl Undirected for Connections {}
 
 impl FromStr for Connections {
     type Err = ();

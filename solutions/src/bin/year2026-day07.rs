@@ -3,12 +3,7 @@
 //! https://adventofcode.com/2026/day/7
 
 use bevy_math::{IVec2, U64Vec2};
-use core::{
-    borrow::Borrow,
-    fmt::{Debug, Display},
-    num::ParseIntError,
-    str::FromStr,
-};
+use core::{borrow::Borrow, fmt::Display, num::ParseIntError, str::FromStr};
 use solutions::Solution;
 use std::collections::HashMap;
 use tracing::{debug, instrument};
@@ -78,7 +73,7 @@ impl Solution for Instructions {
 }
 
 fn main() {
-    solutions::run::<Instructions>()
+    solutions::main::<Instructions>()
 }
 
 struct Instructions {
@@ -119,24 +114,34 @@ impl Display for Instructions {
 
 impl Instructions {
     /// Find the location of `source`
-    fn find<Q>(&self, source: &Q) -> U64Vec2
-    where
-        Name: Borrow<Q>,
-        Q: core::hash::Hash + Eq + Debug + ?Sized,
-    {
-        let location = self.lookup.get(source).ok_or(source.borrow()).unwrap();
-
-        match location {
-            Location::Absolute(absolute) => *absolute,
-            Location::Relative(offset, name) => {
-                (self.find::<Name>(name).as_i64vec2() + offset.as_i64vec2()).as_u64vec2()
+    fn find(&self, source: &str) -> U64Vec2 {
+        use aoc_graph::{DagExt, from_neighbors};
+        let (root, _) = self.lookup.get_key_value(source).expect("unknown location");
+        let graph = from_neighbors(|&id: &&Name| {
+            match self.lookup.get(id) {
+                Some(Location::Relative(_, name)) => [Some(name), None],
+                Some(Location::Between(a, b)) => [Some(a), Some(b)],
+                _ => [None, None],
             }
-            Location::Between(a, b) => {
-                let a = self.find::<Name>(a);
-                let b = self.find::<Name>(b);
-                (a + b) / 2
-            }
-        }
+            .into_iter()
+            .flatten()
+        });
+        graph
+            .dag_fold(
+                root,
+                &mut HashMap::<_, U64Vec2>::new(),
+                |_| Ok::<_, &Name>(None),
+                |&id, inputs| {
+                    Ok(match self.lookup.get(id).ok_or(id)? {
+                        Location::Absolute(position) => *position,
+                        Location::Relative(offset, _) => {
+                            (inputs[0].1.as_i64vec2() + offset.as_i64vec2()).as_u64vec2()
+                        }
+                        Location::Between(_, _) => (inputs[0].1 + inputs[1].1) / 2,
+                    })
+                },
+            )
+            .expect("invalid location dependency")
     }
 }
 

@@ -2,6 +2,7 @@
 //!
 //! https://adventofcode.com/2026/day/6
 
+use aoc_graph::{BfsExt, from_neighbors};
 use bevy_math::{IVec2, UVec2, Vec2Swizzles};
 use core::{
     fmt::Display,
@@ -11,7 +12,7 @@ use core::{
 };
 use itertools::Itertools;
 use solutions::Solution;
-use std::collections::{HashMap, HashSet, vec_deque::VecDeque};
+use std::collections::{HashMap, HashSet};
 use tracing::{debug, info, instrument};
 
 #[allow(refining_impl_trait)]
@@ -62,7 +63,7 @@ impl Solution for InstructionManual {
 }
 
 fn main() {
-    solutions::run::<InstructionManual>()
+    solutions::main::<InstructionManual>()
 }
 
 struct InstructionManual(HashMap<Id, HashSet<Id>>);
@@ -109,24 +110,10 @@ impl InstructionManual {
 
     /// Search from `source`, returning a map of distances to every other vertex.
     fn bfs(&self, source: Id) -> HashMap<Id, Distance> {
-        debug!("DFS from {:?}", source);
-        let mut queue = VecDeque::from([source]);
-        let mut explored = HashSet::from([source]);
-        let mut parents = HashMap::new();
-        let mut distances = HashMap::from([(source, Default::default())]);
-        while let Some(source) = queue.pop_front() {
-            if let Some(targets) = self.0.get(&source) {
-                for &target in targets {
-                    if explored.insert(target) {
-                        parents.insert(target, source);
-                        distances.insert(target, *distances.get(&source).unwrap() + Distance(1));
-                        queue.push_back(target);
-                    }
-                }
-            }
-        }
-
-        distances
+        from_neighbors(|source| self.0.get(source).into_iter().flatten().copied())
+            .bfs(source)
+            .map(|visit| (visit.vertex, Distance(visit.depth)))
+            .collect()
     }
 
     /// Recover the grid's orientation and translation from three noncollinear anchors.

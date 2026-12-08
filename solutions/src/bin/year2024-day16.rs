@@ -3,40 +3,39 @@
 //! https://adventofcode.com/2024/day/16
 
 use core::fmt;
-use std::{
-    collections::{BinaryHeap, HashMap},
-    str::FromStr,
-};
+use std::{collections::HashSet, str::FromStr};
 
-use itertools::Itertools;
+use aoc_graph::{ShortestPathExt, from_edges};
 use solutions::grid::{Coordinate, Direction, Grid};
-use tracing::{debug, instrument};
+use tracing::instrument;
 
 #[instrument(skip(input), level = "debug")]
 fn part1(input: &str) -> usize {
     let maze = Maze::from_str(input).unwrap();
-    let graph = Graph::from(&maze);
-    debug!(
-        "Graph with {} nodes and {} edges",
-        graph.0.len(),
-        graph.0.values().map(|edges| edges.len()).sum::<usize>()
-    );
-
-    let (cost, _) = graph.shortest_paths(maze.start(), maze.end());
-    cost
+    let end = maze.end();
+    from_edges(|node| maze.moves(node))
+        .dijkstra(maze.start(), |cost| *cost)
+        .map(|visit| visit.expect("maze distance overflow"))
+        .find(|visit| visit.vertex.coordinate == end)
+        .map_or(usize::MAX, |visit| {
+            usize::try_from(visit.distance).expect("maze cost exceeds usize")
+        })
 }
 
 #[instrument(skip(input), level = "debug")]
 fn part2(input: &str) -> usize {
     let maze = Maze::from_str(input).unwrap();
-    let graph = Graph::from(&maze);
-    let (_, paths) = graph.shortest_paths(maze.start(), maze.end());
-    paths
-        .iter()
-        .flatten()
-        .map(|path| path.coordinate)
-        .unique()
-        .count()
+    let end = maze.end();
+    from_edges(|node| maze.moves(node))
+        .optimal_goals(maze.start(), |cost| *cost, |node| node.coordinate == end)
+        .expect("maze distance overflow")
+        .map_or(0, |result| {
+            result
+                .vertices_on_optimal_walks()
+                .map(|node| node.coordinate)
+                .collect::<HashSet<_>>()
+                .len()
+        })
 }
 
 fn main() {
@@ -90,81 +89,37 @@ struct Node {
     direction: Direction,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct Edge {
-    source: Node,
-    target: Node,
-    cost: usize,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-struct State {
-    node: Node,
-    cost: usize,
-    path: Vec<Node>,
-}
-
-impl Ord for State {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        other.cost.cmp(&self.cost) // min heap
-    }
-}
-
-impl PartialOrd for State {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl From<&Maze> for Graph {
-    fn from(maze: &Maze) -> Self {
-        let mut adjacencies = HashMap::new();
-
-        let is_cell_and_not_wall =
-            |c: &Coordinate| maze.0.get(*c).is_some_and(|c| !matches!(c, Cell::Wall));
-
-        // each coordinate gets four nodes, one for each direction, and edges for the turns
-        for (coordinate, cell) in maze.0.enumerate() {
-            if matches!(cell, Cell::Wall) {
-                continue;
-            }
-
-            for direction in Direction::ALL {
-                let node = Node {
-                    coordinate,
-                    direction,
-                };
-
-                let neighbors = [
-                    (1001, direction.turn_left()),
-                    (1, direction),
-                    (1001, direction.turn_right()),
-                ]
-                .into_iter()
-                .filter_map(|(cost, direction)| {
-                    coordinate
-                        .try_move(direction)
-                        .filter(is_cell_and_not_wall)
-                        .map(|neighbor| Edge {
-                            source: node,
-                            target: Node {
-                                coordinate: neighbor,
-                                direction,
-                            },
-                            cost,
-                        })
-                });
-
-                let edges = adjacencies.entry(node).or_insert_with(Vec::new);
-                edges.extend(neighbors);
-            }
-        }
-
-        Self(adjacencies)
-    }
-}
-
 impl Maze {
+    fn moves(&self, node: &Node) -> impl Iterator<Item = (Node, u64)> + use<'_> {
+        let Node {
+            coordinate,
+            direction,
+        } = *node;
+        [
+            (direction.turn_left(), 1001),
+            (direction, 1),
+            (direction.turn_right(), 1001),
+        ]
+        .into_iter()
+        .filter_map(move |(direction, cost)| {
+            coordinate
+                .try_move(direction)
+                .filter(|&c| {
+                    self.0
+                        .get(c)
+                        .is_some_and(|cell| !matches!(cell, Cell::Wall))
+                })
+                .map(|coordinate| {
+                    (
+                        Node {
+                            coordinate,
+                            direction,
+                        },
+                        cost,
+                    )
+                })
+        })
+    }
     /// Get the starting node.
     fn start(&self) -> Node {
         self.0
@@ -188,63 +143,6 @@ impl Maze {
                 _ => None,
             })
             .unwrap()
-    }
-}
-
-struct Graph(HashMap<Node, Vec<Edge>>);
-
-impl Graph {
-    fn out_edges(&self, node: Node) -> &[Edge] {
-        self.0.get(&node).map_or(&[], |edges| edges.as_slice())
-    }
-
-    fn shortest_paths(&self, source: Node, destination: Coordinate) -> (usize, Vec<Vec<Node>>) {
-        // Track the best paths to the destination.
-        let mut paths = Vec::new();
-        let mut best = usize::MAX;
-
-        // Track the nodes we've visited and the cost to get there.
-        let mut visited = HashMap::new();
-
-        // Explore the nodes with lowest cost first (min heap).
-        let mut frontier = BinaryHeap::new();
-        frontier.push(State {
-            node: source,
-            cost: 0,
-            path: vec![source],
-        });
-
-        while let Some(State { node, cost, path }) = frontier.pop() {
-            // If we have already visited this node with a lower cost, skip it.
-            if let Some(&prev_cost) = visited.get(&node) {
-                if cost > prev_cost {
-                    continue;
-                }
-            } else {
-                visited.insert(node, cost);
-            }
-
-            // If we've reached the end, we've found one shortest path.
-            // This is guaranteed to be a shortest path because we're using a min heap
-            if node.coordinate == destination && cost <= best {
-                paths.push(path.clone());
-                best = cost;
-            }
-
-            for edge in self.out_edges(node) {
-                frontier.push(State {
-                    node: edge.target,
-                    cost: cost + edge.cost,
-                    path: {
-                        let mut path = path.clone();
-                        path.push(edge.target);
-                        path
-                    },
-                });
-            }
-        }
-
-        (best, paths)
     }
 }
 

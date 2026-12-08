@@ -2,8 +2,10 @@
 //!
 //! https://adventofcode.com/2024/day/20
 
+use std::ops::ControlFlow;
 use std::{collections::HashMap, str::FromStr};
 
+use aoc_graph::{SuccessorExt, WalkEnd, from_successor};
 use solutions::grid::{Coordinate, Grid};
 use tracing::{debug, instrument, trace};
 
@@ -110,14 +112,8 @@ impl Racetrack {
     fn find_track(grid: Grid<Cell>, start: Coordinate, end: Coordinate) -> Vec<Coordinate> {
         trace!("Finding track from {:?} to {:?}", start, end);
         let mut path = vec![];
-        let mut current = start;
-        let mut previous = start;
-        trace!("Start at {:?}", current);
-        while current != end {
-            path.push(current);
-
-            // find the next cell that isn't the previous cell
-            let next = current
+        let graph = from_successor(|&(previous, current): &(Coordinate, Coordinate)| {
+            current
                 .von_neumann()
                 .into_iter()
                 .find_map(|coordinate| {
@@ -126,15 +122,20 @@ impl Racetrack {
                             && grid.get(coordinate).is_some_and(|cell| cell.is_track())
                     })
                 })
-                .expect("An adjacent cell should be track");
-
-            previous = current;
-            current = next;
-            trace!("Move to {:?}", current);
-        }
-
-        trace!("End at {:?}", current);
-        path.push(end);
+                .map(|next| (current, next))
+        });
+        let result = graph.walk((start, start), |&(_, current)| {
+            path.push(current);
+            if current == end {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        });
+        assert!(
+            matches!(result, WalkEnd::Goal(_)),
+            "track never reaches the finish: {result:?}"
+        );
 
         trace!("Found path with {} cells", path.len());
         path

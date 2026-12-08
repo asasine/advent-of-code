@@ -5,6 +5,7 @@ name = "solutions"
 version = "0.1.0"
 
 [dependencies]
+aoc-graph = { path = "../aoc-graph" }
 anyhow = "1.0.104"
 bevy_math = "0.19.1"
 itertools = "0.15.0"

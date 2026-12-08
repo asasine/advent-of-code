@@ -59,20 +59,16 @@ impl Stone {
     ///
     /// The result is memoized to avoid recomputing the same state.
     fn blink_for(&self, n: usize, memo: &mut HashMap<(Stone, usize), usize>) -> usize {
-        if n == 0 {
-            return 1;
-        }
-
-        if let Some(count) = memo.get(&(*self, n)) {
-            *count
-        } else {
-            let (new_stone, new_split) = self.blink();
-            let count = new_stone.blink_for(n - 1, memo)
-                + new_split.map_or(0, |s| s.blink_for(n - 1, memo));
-
-            memo.insert((*self, n), count);
-            count
-        }
+        use aoc_graph::{PathCountExt, from_neighbors};
+        let graph = from_neighbors(|&(stone, remaining): &(Stone, usize)| {
+            let (one, two) = stone.blink();
+            std::iter::once(one)
+                .chain(two)
+                .map(move |s| (s, remaining - 1))
+        });
+        graph
+            .count_dag_paths((*self, n), memo, |&(_, left)| (left == 0).then_some(1))
+            .expect("stone count failed")
     }
 }
 

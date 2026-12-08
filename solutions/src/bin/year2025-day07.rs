@@ -3,9 +3,11 @@
 //! https://adventofcode.com/2025/day/7
 
 use std::collections::{HashMap, HashSet};
+use std::{convert::Infallible, ops::ControlFlow};
 
+use aoc_graph::{DfsExt, DfsObservation, PathCountExt, from_edges};
 use solutions::grid::{Coordinate, Direction, Grid};
-use tracing::{instrument, trace};
+use tracing::instrument;
 
 #[instrument(skip(input), level = "debug")]
 fn part1(input: &str) -> usize {
@@ -17,13 +19,17 @@ fn part1(input: &str) -> usize {
         .0;
 
     let mut splitters = HashSet::new();
-    let mut coordinate_to_branches = HashMap::new();
-    simulate(
-        &grid,
-        starting_point,
-        &mut splitters,
-        &mut coordinate_to_branches,
-    );
+    let graph = from_edges(|&c| transitions(&grid, c));
+    let _ = graph.dfs_run_with(starting_point, |event| {
+        if let DfsObservation::ExamineEdge {
+            edge: Some(splitter),
+            ..
+        } = event
+        {
+            splitters.insert(*splitter);
+        }
+        ControlFlow::<Infallible>::Continue(())
+    });
 
     splitters.len()
 }
@@ -37,73 +43,34 @@ fn part2(input: &str) -> usize {
         .unwrap()
         .0;
 
-    let mut splitters = HashSet::new();
-    let mut coordinate_to_branches = HashMap::new();
-    simulate(
-        &grid,
-        starting_point,
-        &mut splitters,
-        &mut coordinate_to_branches,
-    );
-
-    *coordinate_to_branches.get(&starting_point).unwrap()
+    let graph = from_edges(|&c| transitions(&grid, c));
+    graph
+        .count_dag_paths(starting_point, &mut HashMap::new(), |c| {
+            grid.get(c.try_move(Direction::Down).unwrap())
+                .is_none()
+                .then_some(1)
+        })
+        .expect("beam path count failed")
 }
 
 fn main() {
     solutions::main_v1(part1, part2);
 }
 
-/// Simulate a tachyon beam recursively from `start`.
-///
-/// Returns the number of beams that will exist by a beam traveling from `start` to the bottom edge of the grid.
-/// A beam that encounters a splitter is considered a new beam. A beam that does not encounter a splitter before
-/// reaching the bottom edge of the grid is considered a single beam.
-///
-/// `splitters` is a set of all of the splitters that were hit by a beam.
-fn simulate(
+fn transitions(
     grid: &Grid<Cell>,
     start: Coordinate,
-    splitters: &mut HashSet<Coordinate>,
-    coordinate_to_branches: &mut HashMap<Coordinate, usize>,
-) -> usize {
-    if let Some(&split_count) = coordinate_to_branches.get(&start) {
-        trace!(%start, %split_count, "already visited");
-        return split_count;
-    }
-
+) -> impl Iterator<Item = (Coordinate, Option<Coordinate>)> + use<> {
     let next = start.try_move(Direction::Down).unwrap();
     match grid.get(next) {
-        Some(Cell::Splitter) => {
-            trace!(%next, "moved into splitter");
-            splitters.insert(next);
-
-            // simulate the left and right branches
-            let left = next.try_move(Direction::Left).unwrap();
-            trace!(%left, "split");
-            simulate(grid, left, splitters, coordinate_to_branches);
-
-            let right = next.try_move(Direction::Right).unwrap();
-            trace!(%right, "split");
-            simulate(grid, right, splitters, coordinate_to_branches);
-            let combined = coordinate_to_branches[&left] + coordinate_to_branches[&right];
-            coordinate_to_branches.insert(start, combined);
-            return combined;
-        }
-        Some(Cell::Empty) => {
-            trace!(%next, "moved into empty cell");
-            let count = simulate(grid, next, splitters, coordinate_to_branches);
-            coordinate_to_branches.insert(start, count);
-            return count;
-        }
-        None => {
-            trace!(%next, "moved down off the grid");
-            coordinate_to_branches.insert(start, 1);
-            return 1;
-        }
-        other => {
-            panic!("unexpected cell: {:?}", other);
-        }
+        Some(Cell::Splitter) => [Direction::Left, Direction::Right]
+            .map(|dir| Some((next.try_move(dir).unwrap(), Some(next)))),
+        Some(Cell::Empty) => [Some((next, None)), None],
+        None => [None, None],
+        other => panic!("unexpected cell: {other:?}"),
     }
+    .into_iter()
+    .flatten()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

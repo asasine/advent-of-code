@@ -2,6 +2,10 @@
 
 Implementations to solve Advent of Code puzzles https://adventofcode.com/
 
+The standalone [graph crate](aoc-graph/) provides reusable algorithms over
+borrowed and implicit graphs. It is Apache-2.0 licensed; the puzzle solutions
+remain MIT licensed.
+
 ## Usage
 
 ### Prerequisites

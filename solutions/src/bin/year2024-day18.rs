@@ -3,13 +3,9 @@
 //! https://adventofcode.com/2024/day/18
 
 use core::fmt;
-use std::{
-    cmp::Reverse,
-    collections::{BinaryHeap, HashMap},
-    str::FromStr,
-};
+use std::{collections::HashSet, str::FromStr};
 
-use itertools::Itertools;
+use aoc_graph::{BfsExt, bfs_to, from_neighbors};
 use solutions::grid::{Coordinate, Grid};
 use tracing::{instrument, trace};
 
@@ -30,11 +26,11 @@ fn part1_impl<const SIZE: usize>(input: &str, steps: usize) -> u64 {
         x: SIZE - 1,
         y: SIZE - 1,
     };
-    let dijkstra_result = memory_space.dijkstra(start, Some(end));
-
-    dijkstra_result
-        .cost_to(end)
+    from_neighbors(|&coordinate| memory_space.adjacencies(coordinate))
+        .bfs(start)
+        .find(|visit| visit.vertex == end)
         .expect("Should have found a path to the target")
+        .depth as u64
 }
 
 #[instrument(skip(input), level = "debug")]
@@ -110,76 +106,31 @@ impl<const SIZE: usize> MemorySpace<SIZE> {
             .filter_map(|c| c.filter(|&c| matches!(self.grid.get(c), Some(Cell::Safe))))
     }
 
-    /// Find the shortest path from the start to all other coordinates.
-    ///
-    /// If `end` is provided, the search will stop when the end coordinate is reached.
-    /// Otherwise, the search will continue until all coordinates are visited.
-    fn dijkstra(&self, start: Coordinate, end: Option<Coordinate>) -> DijkstraResult {
-        let mut distances = HashMap::new();
-        distances.insert(start, 0);
-
-        let mut predecessors = HashMap::new();
-
-        let mut queue = BinaryHeap::new();
-        queue.push(Reverse(State {
-            cost: 0,
-            coordinate: start,
-        }));
-
-        while let Some(Reverse(State {
-            cost: _,
-            coordinate: u,
-        })) = queue.pop()
-        {
-            trace!("Visiting {:?}", u);
-            if end == Some(u) {
-                break;
-            }
-
-            let current_distance = distances[&u];
-            for v in self.adjacencies(u) {
-                trace!("  Adjacent: {:?}", v);
-                let alt = current_distance + 1;
-                let dist_v = distances.entry(v).or_insert(u64::MAX);
-                if alt < *dist_v {
-                    trace!("    Found a shorter distance at {}", alt);
-                    predecessors.insert(v, u);
-                    *dist_v = alt;
-                    queue.push(Reverse(State {
-                        cost: alt,
-                        coordinate: v,
-                    }));
-                }
-            }
-        }
-
-        DijkstraResult {
-            distances,
-            predecessors,
-        }
+    fn path(&self, start: Coordinate, end: Coordinate) -> Option<HashSet<Coordinate>> {
+        let graph = from_neighbors(|&coordinate| self.adjacencies(coordinate));
+        let (_, parents) = bfs_to(&graph, start, |&c| c == end, |_| ())?;
+        Some(parents.vertices_to_root(&end).copied().collect())
     }
 
     /// Determines the first coordinate in [`Self::falling_bytes`] that prevents a path from `start` to `end`.
     fn first_blocking_falling_byte(&self, start: Coordinate, end: Coordinate) -> Coordinate {
         assert_eq!(self.time, 0, "Should not have simulated any bytes yet");
         let mut memory_space = self.clone();
-        let mut dijkstra_result = memory_space.dijkstra(start, Some(end));
-        if !dijkstra_result.reachable(end) {
-            panic!("End coordinate is not reachable on the initial grid");
-        }
+        let mut path = memory_space
+            .path(start, end)
+            .expect("End coordinate is not reachable on the initial grid");
 
         for coordinate in &self.falling_bytes {
             memory_space.simulate(1);
             trace!("Simulated {}ns with {}", memory_space.time, coordinate);
-            if dijkstra_result.predecessors(end).contains(coordinate) {
+            if path.contains(coordinate) {
                 // the current best path was blocked by the falling byte, so we need to recompute
                 trace!("Recomputing path after falling byte at {}", coordinate);
-                dijkstra_result = memory_space.dijkstra(start, Some(end));
-            }
-
-            if !dijkstra_result.reachable(end) {
-                trace!("Found a blocking byte at {}", coordinate);
-                return *coordinate;
+                let Some(next) = memory_space.path(start, end) else {
+                    trace!("Found a blocking byte at {}", coordinate);
+                    return *coordinate;
+                };
+                path = next;
             }
         }
 
@@ -224,49 +175,6 @@ impl<const SIZE: usize> fmt::Display for MemorySpace<SIZE> {
         }
 
         Ok(())
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-struct State {
-    cost: u64,
-    coordinate: Coordinate,
-}
-
-impl Ord for State {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.cost.cmp(&other.cost)
-    }
-}
-
-impl PartialOrd for State {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-struct DijkstraResult {
-    /// The distance from the start to each coordinate.
-    distances: HashMap<Coordinate, u64>,
-
-    /// The previous coordinate in the shortest path.
-    predecessors: HashMap<Coordinate, Coordinate>,
-}
-
-impl DijkstraResult {
-    /// Return whether the given end coordinate is reachable from the start.
-    fn reachable(&self, end: Coordinate) -> bool {
-        self.cost_to(end).is_some()
-    }
-
-    /// Return the cost to the given end coordinate, or `None` if it is unreachable.
-    fn cost_to(&self, end: Coordinate) -> Option<u64> {
-        self.distances.get(&end).copied()
-    }
-
-    /// Return the predecessors of the given end coordinate to the start.
-    fn predecessors(&self, end: Coordinate) -> impl Iterator<Item = Coordinate> + '_ {
-        std::iter::successors(Some(end), |current| self.predecessors.get(current).copied())
     }
 }
 

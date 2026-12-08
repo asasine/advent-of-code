@@ -131,60 +131,28 @@ struct Garden {
 
 impl Garden {
     /// Finds the contiguous region of plots containing the given coordinate.
+    #[cfg(test)]
     fn find_region(&self, coordinate: Coordinate) -> Option<Region> {
-        let plot = match self.grid.get(coordinate) {
-            Some(plot) => *plot,
-            None => return None,
-        };
-
-        let mut region = Region {
-            plot,
-            plots: HashSet::new(),
-        };
-
-        let mut stack = vec![coordinate];
-        while let Some(c) = stack.pop() {
-            if region.plots.contains(&c) {
-                continue;
-            }
-
-            region.plots.insert(c);
-
-            let neighbors = c
-                .von_neumann_within(self.grid.extent())
-                .into_iter()
-                .flatten()
-                .filter_map(|c| self.grid.get(c).map(|p| (c, *p)));
-
-            for (c, plot) in neighbors {
-                if plot == region.plot {
-                    stack.push(c);
-                }
-            }
-        }
-
-        Some(region)
+        use aoc_graph::{DfsEvent, DfsExt};
+        let plot = *self.grid.get(coordinate)?;
+        let plots = self
+            .dfs(coordinate)
+            .filter_map(|event| match event {
+                DfsEvent::Discover(c) => Some(c),
+                _ => None,
+            })
+            .collect();
+        Some(Region { plot, plots })
     }
 
     fn find_regions(&self) -> HashSet<Region> {
-        let mut regions = HashSet::new();
-        let mut visited = HashSet::<Coordinate>::new();
-        let mut remaining = self
-            .grid
-            .extent()
-            .corners()
-            .into_iter()
-            .collect::<HashSet<_>>();
-        while !remaining.is_empty() {
-            let c = *remaining.iter().next().unwrap();
-            if let Some(region) = self.find_region(c) {
-                visited.extend(&region.plots);
-                remaining = &remaining - &region.plots;
-                regions.insert(region);
-            }
-        }
-
-        regions
+        use aoc_graph::DfsExt;
+        self.components()
+            .map(|component| Region {
+                plot: *self.grid.get(component[0]).unwrap(),
+                plots: component.into_iter().collect(),
+            })
+            .collect()
     }
 
     fn fencing(&self) -> HashMap<Region, Fencing> {
@@ -197,6 +165,29 @@ impl Garden {
             .collect()
     }
 }
+
+impl aoc_graph::Graph for Garden {
+    type Vertex = Coordinate;
+}
+impl aoc_graph::Vertices for Garden {
+    fn vertices(&self) -> impl Iterator<Item = Coordinate> {
+        self.grid.enumerate().map(|(c, _)| c)
+    }
+}
+impl aoc_graph::OutEdges for Garden {
+    type Edge<'g> = ();
+    fn out_edges<'g>(
+        &'g self,
+        &from: &Coordinate,
+    ) -> impl Iterator<Item = (Coordinate, ())> + use<'g> {
+        let plot = self.grid.get(from);
+        from.von_neumann_within(self.grid.extent())
+            .into_iter()
+            .flatten()
+            .filter_map(move |c| (self.grid.get(c) == plot).then_some((c, ())))
+    }
+}
+impl aoc_graph::Undirected for Garden {}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Fencing {

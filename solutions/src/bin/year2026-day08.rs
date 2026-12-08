@@ -4,7 +4,7 @@
 
 use core::str::FromStr;
 use itertools::Itertools;
-use tracing::{debug, info, instrument};
+use tracing::{debug, instrument};
 
 #[instrument(skip(input), level = "debug")]
 fn part1(input: &str) -> String {
@@ -15,9 +15,10 @@ fn part1(input: &str) -> String {
 
 #[instrument(skip(input), level = "debug")]
 fn part2(input: &str) -> String {
-    let parameters: Parameters = input.parse().into_ok();
+    let mut parameters: Parameters = input.parse().into_ok();
+    parameters.start += 100000000000000;
     debug!(?parameters);
-    parameters.password_word_with_start_offset(100000000000000)
+    parameters.password_word()
 }
 
 fn main() {
@@ -26,55 +27,53 @@ fn main() {
 
 #[derive(Debug)]
 struct Parameters {
+    /// The password starting seed.
     seed: String,
+
+    /// The 0-based index that the password word starts at.
+    ///
+    /// Note that the puzzle input is 1-based, so this has been adjusted while parsing.
     start: usize,
+
+    /// The length of the password word.
     length: usize,
 }
 
 impl Parameters {
     fn password_word(&self) -> String {
-        self.password_word_with_start_offset(0)
+        let word_positions = self.start..(self.start + self.length);
+        word_positions.map(|p| self.seed_char(p)).collect()
     }
 
-    fn password_word_with_start_offset(&self, offset: usize) -> String {
-        let mut generator = PasswordWordGenerator {
-            word: self.seed.clone(),
-            n: 1,
-            start: self.start + offset,
-            length: self.length,
-        };
-
-        loop {
-            match generator.get_word() {
-                Some(word) => return word.to_string(),
-                None => generator.grow(),
-            }
+    /// Find the minimum number of steps necessary to have a password word seed at least `p` long.
+    fn min_steps(&self, p: usize) -> usize {
+        if p < self.seed.len() {
+            0
+        } else {
+            // L_k = L_0 + sum(..=k); solved with quadractic
+            (((1 + 8 * (p - self.seed.len())).isqrt() - 1) / 2) + 1
         }
     }
-}
 
-struct PasswordWordGenerator {
-    word: String,
-    n: usize,
-    start: usize,
-    length: usize,
-}
-
-impl PasswordWordGenerator {
-    fn get_word(&self) -> Option<&str> {
-        self.word
-            .get(self.start - 1..(self.start - 1 + self.length))
+    /// Calculate the length of the password seed after `n` growth steps.
+    fn length_at(&self, n: usize) -> usize {
+        self.seed.len() + (n * (n + 1)) / 2
     }
 
-    fn grow(&mut self) {
-        let to_add = self.next_extension().chars().rev().collect::<String>();
-        self.n += 1;
-        self.word.push_str(to_add.as_str());
+    /// Get the index of the seed that the given position `p` derives to.
+    fn seed_index(&self, p: usize) -> usize {
+        if p < self.seed.len() {
+            p
+        } else {
+            let n = self.min_steps(p);
+            let l = self.length_at(n - 1);
+            self.seed_index(2 * n - 2 - (p - l))
+        }
     }
 
-    fn next_extension(&self) -> &str {
-        let range = (self.n - 1)..(self.n - 1 + self.n);
-        self.word.get(range).unwrap()
+    /// Get the character of the seed that the given position `p` derives to.
+    fn seed_char(&self, p: usize) -> char {
+        self.seed.as_bytes()[self.seed_index(p)].into()
     }
 }
 
@@ -84,7 +83,7 @@ impl FromStr for Parameters {
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let [seed, start, length] = s.trim().lines().collect_array().unwrap();
         let seed = seed.strip_prefix("Seed: ").unwrap().to_owned();
-        let start = start
+        let start: usize = start
             .strip_prefix("Password start: ")
             .unwrap()
             .parse()
@@ -98,7 +97,7 @@ impl FromStr for Parameters {
 
         Ok(Self {
             seed,
-            start,
+            start: start - 1,
             length,
         })
     }

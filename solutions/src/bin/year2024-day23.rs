@@ -63,7 +63,7 @@ fn part2(input: &str) -> String {
 }
 
 fn main() {
-    solutions::main(part1, part2);
+    solutions::main_v1(part1, part2);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

@@ -4,7 +4,7 @@
 
 use core::fmt;
 use std::{
-    collections::{hash_map::Entry, HashMap, HashSet},
+    collections::{HashMap, HashSet, hash_map::Entry},
     str::FromStr,
 };
 
@@ -71,10 +71,12 @@ fn part2(input: &str) -> String {
 
         // all XORs should have two inputs that are x or y, or an output that is a z
         if gate.op == GateOperation::Xor
-            && !(gate.a.is_xy() && gate.b.is_xy()) && !gate.output.is_z() {
-                trace!("Invalid XOR error: {}", gate);
-                errors.insert(gate.output);
-            }
+            && !(gate.a.is_xy() && gate.b.is_xy())
+            && !gate.output.is_z()
+        {
+            trace!("Invalid XOR error: {}", gate);
+            errors.insert(gate.output);
+        }
 
         // all AND outputs should go to OR inputs, except for LSB
         match gate.op {
@@ -100,7 +102,7 @@ fn part2(input: &str) -> String {
 }
 
 fn main() {
-    solutions::main(part1, part2);
+    solutions::main_v1(part1, part2);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]

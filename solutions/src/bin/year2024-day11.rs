@@ -19,7 +19,7 @@ fn part2(input: &str) -> usize {
 }
 
 fn main() {
-    solutions::main(part1, part2)
+    solutions::main_v1(part1, part2)
 }
 
 /// Returns the two parts of a number split in the middle if it has an even number of digits, or [`None`] if it has odd digits.

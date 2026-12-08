@@ -50,7 +50,7 @@ fn part2(input: &str) -> usize {
 }
 
 fn main() {
-    solutions::main(part1, part2);
+    solutions::main_v1(part1, part2);
 }
 
 /// Simulate a tachyon beam recursively from `start`.

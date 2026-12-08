@@ -4,64 +4,65 @@
 
 use bevy_math::{IVec2, UVec2, Vec2Swizzles};
 use core::{
+    fmt::Display,
     num::ParseIntError,
     ops::{Add, Sub},
     str::FromStr,
 };
 use itertools::Itertools;
+use solutions::Solution;
 use std::collections::{HashMap, HashSet, vec_deque::VecDeque};
 use tracing::{debug, info, instrument};
 
-#[instrument(skip(input), level = "debug")]
-fn part1(input: &str) -> usize {
-    let instruction_manual: InstructionManual = input.parse().unwrap();
-    let size = instruction_manual.size();
-    let corners = instruction_manual.find_corners();
-    debug!(
-        ?size, corners = ?corners
-    );
+#[allow(refining_impl_trait)]
+impl Solution for InstructionManual {
+    #[instrument(skip(self), level = "debug")]
+    fn part1(&mut self) -> Id {
+        let size = self.size();
+        let corners = self.find_corners();
+        debug!(
+            ?size, corners = ?corners
+        );
 
-    let distances = corners.map(|u| instruction_manual.bfs(u));
-    debug!(?distances);
+        let distances = corners.map(|u| self.bfs(u));
+        debug!(?distances);
 
-    let center = distances
-        .iter()
-        .map(|distances| {
-            distances
-                .iter()
-                .filter_map(|(&v, &dist)| {
-                    if dist == (size - Distance(1)) {
-                        Some(v)
-                    } else {
-                        None
-                    }
-                })
-                .collect::<HashSet<_>>()
-        })
-        .reduce(|acc, next| &acc & &next)
-        .unwrap();
+        let center = distances
+            .iter()
+            .map(|distances| {
+                distances
+                    .iter()
+                    .filter_map(|(&v, &dist)| {
+                        if dist == (size - Distance(1)) {
+                            Some(v)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect::<HashSet<_>>()
+            })
+            .reduce(|acc, next| &acc & &next)
+            .unwrap();
 
-    info!(?center);
+        info!(?center);
 
-    center.iter().exactly_one().unwrap().0
-}
+        center.into_iter().exactly_one().unwrap()
+    }
 
-#[instrument(skip(input), level = "debug")]
-fn part2(input: &str) -> String {
-    let instruction_manual: InstructionManual = input.parse().unwrap();
-    let known = [
-        (Id(1), UVec2 { x: 47, y: 30 }),
-        (Id(2), UVec2 { x: 29, y: 59 }),
-        (Id(3), UVec2 { x: 56, y: 35 }),
-    ];
+    #[instrument(skip(self), level = "debug")]
+    fn part2(&mut self) -> UVec2 {
+        let known = [
+            (Id(1), UVec2 { x: 47, y: 30 }),
+            (Id(2), UVec2 { x: 29, y: 59 }),
+            (Id(3), UVec2 { x: 56, y: 35 }),
+        ];
 
-    let coordinate = instruction_manual.find_absolute(Id(2026), &known).unwrap();
-    info!(?coordinate);
-    format!("{},{}", coordinate.x, coordinate.y)
+        self.find_absolute(Id(2026), &known).unwrap()
+    }
 }
 
 fn main() {
-    solutions::main(part1, part2);
+    solutions::run::<InstructionManual>()
 }
 
 struct InstructionManual(HashMap<Id, HashSet<Id>>);
@@ -187,6 +188,12 @@ impl FromStr for Id {
     }
 }
 
+impl Display for Id {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 struct Distance(usize);
 
@@ -214,14 +221,16 @@ mod tests {
     #[test]
     fn part1_example() {
         let input = include_str!("../../data/examples/2026/06/1.txt");
-        assert_eq!(6, part1(input));
+        let mut instruction_manual: InstructionManual = input.parse().unwrap();
+        assert_eq!(Id(6), instruction_manual.part1());
     }
 
     #[test]
     fn part2_example() {
         setup_tracing();
         let input = include_str!("../../data/examples/2026/06/1.txt");
-        let instruction_manual: InstructionManual = input.parse().unwrap();
+        let mut instruction_manual: InstructionManual = input.parse().unwrap();
+        instruction_manual.part1();
         assert_eq!(
             Some(UVec2 { x: 12, y: 22 }),
             instruction_manual.find_absolute(

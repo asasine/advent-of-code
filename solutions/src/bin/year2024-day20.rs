@@ -43,7 +43,7 @@ fn count_cheats(input: &str, cheat: Cheat) -> usize {
 }
 
 fn main() {
-    solutions::main(part1, part2)
+    solutions::main_v1(part1, part2)
 }
 
 struct Racetrack {

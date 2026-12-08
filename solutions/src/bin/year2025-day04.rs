@@ -47,7 +47,7 @@ fn part2(input: &str) -> usize {
 }
 
 fn main() {
-    solutions::main(part1, part2);
+    solutions::main_v1(part1, part2);
 }
 
 /// Get an iterator over all coordinates of [`Cell::RollOfPaper`] that are accessible.

@@ -1,7 +1,10 @@
 //! Solutions to the Advent of Code puzzles.
 
-use core::fmt;
-use std::io::IsTerminal;
+use core::fmt::{self, Debug, Display};
+use std::{
+    io::{BufRead, IsTerminal},
+    str::FromStr,
+};
 use tracing::{Level, instrument, subscriber};
 use tracing_subscriber::{FmtSubscriber, fmt::format::FmtSpan};
 
@@ -37,7 +40,9 @@ pub fn setup_tracing() {
     subscriber::set_global_default(subscriber).expect("setting default subscriber failed");
 }
 
-pub fn main<F1, F2, R1, R2>(part1: F1, part2: F2)
+/// Runs legacy solutions that parse their input separately for each part.
+#[deprecated = "Use Solution trait"]
+pub fn main_v1<F1, F2, R1, R2>(part1: F1, part2: F2)
 where
     F1: Fn(&str) -> R1,
     R1: fmt::Display,
@@ -54,6 +59,9 @@ pub mod cmp;
 pub mod grid;
 pub mod iter;
 pub mod parse;
+mod solution;
+
+pub use solution::{Solution, main};
 
 pub mod num {
     //! Utilities for working with numbers.

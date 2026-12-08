@@ -35,20 +35,35 @@ impl Args {
 //!
 //! https://adventofcode.com/{year}/day/{day}
 
+use std::str::FromStr;
+use solutions::Solution;
 use tracing::instrument;
 
-#[instrument(skip(input), level = "debug")]
-fn part1(input: &str) -> usize {{
-    0
+struct Puzzle;
+
+impl FromStr for Puzzle {{
+    type Err = !;
+
+    fn from_str(_input: &str) -> Result<Self, Self::Err> {{
+        Ok(Self)
+    }}
 }}
 
-#[instrument(skip(input), level = "debug")]
-fn part2(input: &str) -> usize {{
-    0
+#[allow(refining_impl_trait)]
+impl Solution for Puzzle {{
+    #[instrument(skip(self), level = "debug")]
+    fn part1(&self) -> usize {{
+        0
+    }}
+
+    #[instrument(skip(self), level = "debug")]
+    fn part2(&self) -> usize {{
+        0
+    }}
 }}
 
-fn main() {{
-    solutions::main(part1, part2);
+fn main() -> Result<(), <Puzzle as FromStr>::Err> {{
+    solutions::run::<Puzzle>()
 }}
 
 #[cfg(test)]
@@ -58,13 +73,16 @@ mod tests {{
     #[test]
     fn part1_example() {{
         let input = include_str!("{example_input_include_str}");
-        assert_eq!(0, part1(input));
+        let mut puzzle: Puzzle = input.parse().unwrap();
+        assert_eq!(0, puzzle.part1());
     }}
 
     #[test]
     fn part2_example() {{
         let input = include_str!("{example_input_include_str}");
-        assert_eq!(0, part2(input));
+        let mut puzzle: Puzzle = input.parse().unwrap();
+        puzzle.part1();
+        assert_eq!(0, puzzle.part2());
     }}
 }}
 "#

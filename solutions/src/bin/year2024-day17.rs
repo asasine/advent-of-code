@@ -22,7 +22,7 @@ fn part2(input: &str) -> u64 {
 }
 
 fn main() {
-    solutions::main(part1, part2)
+    solutions::main_v1(part1, part2)
 }
 
 #[derive(Debug, Clone)]
@@ -150,8 +150,22 @@ impl ChronospatialComputer {
     }
 
     fn find_part2(&self) -> u64 {
-        let a = self
-            .find_part2_impl_recursive(0, self.program.len() - 1)
+        use aoc_graph::{DfsEvent, DfsExt, from_neighbors};
+
+        let tree = from_neighbors(|&(prefix, remaining): &(u64, usize)| {
+            (0..8).filter_map(move |chunk| {
+                let position = remaining.checked_sub(1)?;
+                let a = (prefix << 3) | chunk;
+                let output = self.execute_until_output(&mut 0, &mut Registers { a, b: 0, c: 0 });
+                (output == Some(self.program[position])).then_some((a, position))
+            })
+        });
+        let a = tree
+            .dfs((0, self.program.len()))
+            .find_map(|visit| match visit {
+                DfsEvent::Discover((a, 0)) => Some(a),
+                _ => None,
+            })
             .expect("No solution found");
 
         let mut computer = self.clone();
@@ -159,22 +173,6 @@ impl ChronospatialComputer {
         let output = computer.output();
         assert_eq!(output, self.program);
         a
-    }
-
-    fn find_part2_impl_recursive(&self, a: u64, byte_to_check: usize) -> Option<u64> {
-        for nibble in 0..=7 {
-            let a = (a << 3) | nibble;
-            let byte = self.execute_until_output(&mut 0, &mut Registers { a, b: 0, c: 0 });
-            if byte.is_none_or(|byte| byte != self.program[byte_to_check]) {
-                continue;
-            } else if byte_to_check == 0 {
-                return Some(a);
-            } else if let Some(a) = self.find_part2_impl_recursive(a, byte_to_check - 1) {
-                return Some(a);
-            }
-        }
-
-        None
     }
 }
 

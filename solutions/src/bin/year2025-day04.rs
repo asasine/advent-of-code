@@ -4,9 +4,8 @@
 
 use core::fmt::Display;
 
-use itertools::Itertools;
 use solutions::grid::{Coordinate, Grid};
-use tracing::{debug, instrument, trace};
+use tracing::{instrument, trace};
 
 #[instrument(skip(input), level = "debug")]
 fn part1(input: &str) -> usize {
@@ -18,36 +17,40 @@ fn part1(input: &str) -> usize {
 
 #[instrument(skip(input), level = "debug")]
 fn part2(input: &str) -> usize {
-    // remove rolls of paper and repeat until no more can be removed
-    let mut grid = input.parse::<Grid<Cell>>().unwrap();
+    use aoc_graph::PeelExt;
+    let grid = input.parse::<Grid<Cell>>().unwrap();
     trace!("parsed grid:\n{}", grid);
-
-    let mut total_removed = 0;
-    loop {
-        let cells_to_remove = accessible_roles(&grid).collect_vec();
-        total_removed += cells_to_remove.len();
-        if cells_to_remove.is_empty() {
-            debug!("no more accessible rolls to remove");
-            break;
-        }
-
-        debug!(
-            "removing {} accessible rolls of paper",
-            cells_to_remove.len()
-        );
-
-        for coordinate in cells_to_remove {
-            grid.get_mut(coordinate).map(|cell| {
-                *cell = Cell::Empty;
-            });
-        }
-    }
-
-    total_removed
+    Paper(&grid).peel(4).map(|round| round.len()).sum()
 }
 
+struct Paper<'a>(&'a Grid<Cell>);
+
+impl aoc_graph::Graph for Paper<'_> {
+    type Vertex = Coordinate;
+}
+impl aoc_graph::Vertices for Paper<'_> {
+    fn vertices(&self) -> impl Iterator<Item = Coordinate> {
+        self.0
+            .enumerate()
+            .filter_map(|(c, cell)| matches!(cell, Cell::RollOfPaper).then_some(c))
+    }
+}
+impl<'a> aoc_graph::OutEdges for Paper<'a> {
+    type Edge<'g>
+        = ()
+    where
+        Self: 'g;
+    fn out_edges<'g>(
+        &'g self,
+        from: &Coordinate,
+    ) -> impl Iterator<Item = (Coordinate, ())> + use<'g, 'a> {
+        paper_neighbors(self.0, *from).map(|c| (c, ()))
+    }
+}
+impl aoc_graph::Undirected for Paper<'_> {}
+
 fn main() {
-    solutions::main(part1, part2);
+    solutions::main_v1(part1, part2);
 }
 
 /// Get an iterator over all coordinates of [`Cell::RollOfPaper`] that are accessible.
@@ -67,13 +70,18 @@ fn accessible_roles(grid: &Grid<Cell>) -> impl Iterator<Item = Coordinate> + '_ 
 
 /// Count the number of rolls of paper in the Moore neighborhood of the given coordinate.
 fn count_neighborhood_rolls(grid: &Grid<Cell>, coordinate: &Coordinate) -> usize {
-    let neighbors = coordinate.moore();
-    neighbors
+    paper_neighbors(grid, *coordinate).count()
+}
+
+fn paper_neighbors(
+    grid: &Grid<Cell>,
+    coordinate: Coordinate,
+) -> impl Iterator<Item = Coordinate> + use<'_> {
+    coordinate
+        .moore()
         .into_iter()
         .flatten()
-        .filter_map(|neighbor| grid.get(neighbor))
-        .filter(|cell| matches!(cell, Cell::RollOfPaper))
-        .count()
+        .filter(|&neighbor| matches!(grid.get(neighbor), Some(Cell::RollOfPaper)))
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -119,6 +127,6 @@ mod tests {
     #[test]
     fn part2_example() {
         let input = include_str!("../../data/examples/2025/04/1.txt");
-        assert_eq!(0, part2(input));
+        assert_eq!(43, part2(input));
     }
 }

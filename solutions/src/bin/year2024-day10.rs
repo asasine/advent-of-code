@@ -2,7 +2,8 @@
 //!
 //! https://adventofcode.com/2024/day/10
 
-use std::{collections::HashSet, str::FromStr};
+use aoc_graph::{DfsEvent, DfsExt, PathCountExt, from_neighbors};
+use std::{collections::HashMap, str::FromStr};
 
 use solutions::grid::{Coordinate, Grid};
 use tracing::instrument;
@@ -14,11 +15,7 @@ fn part1(input: &str) -> usize {
     let trailheads =
         guide.grid.enumerate().filter_map(
             move |(c, cell)| {
-                if cell.is_trailhead() {
-                    Some(c)
-                } else {
-                    None
-                }
+                if cell.is_trailhead() { Some(c) } else { None }
             },
         );
 
@@ -32,19 +29,23 @@ fn part2(input: &str) -> usize {
     let trailheads =
         guide.grid.enumerate().filter_map(
             move |(c, cell)| {
-                if cell.is_trailhead() {
-                    Some(c)
-                } else {
-                    None
-                }
+                if cell.is_trailhead() { Some(c) } else { None }
             },
         );
 
-    trailheads.map(|c| guide.find_rating(c)).sum()
+    let mut memo = HashMap::new();
+    let graph = from_neighbors(|&c| guide.uphill(c));
+    trailheads
+        .map(|c| {
+            graph
+                .count_dag_paths(c, &mut memo, |&c| guide.is_peak(c).then_some(1))
+                .expect("uphill trail count failed")
+        })
+        .sum()
 }
 
 fn main() {
-    solutions::main(part1, part2)
+    solutions::main_v1(part1, part2)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -76,52 +77,21 @@ struct LavaIslandHikingGuide {
 impl LavaIslandHikingGuide {
     /// Find a cell's score by searching for the number of distinct `9`-height cells that are reachable from the given coordinate.
     fn find_score(&self, c: Coordinate) -> usize {
-        self.search(c, false)
+        from_neighbors(|&c| self.uphill(c))
+            .dfs(c)
+            .filter(|event| matches!(event, DfsEvent::Discover(c) if self.is_peak(*c)))
+            .count()
     }
 
-    /// Find a cell's rating by searching for the number of paths to `9`-height cells from the given coordinate.
-    fn find_rating(&self, c: Coordinate) -> usize {
-        self.search(c, true)
+    fn is_peak(&self, c: Coordinate) -> bool {
+        matches!(self.grid.get(c), Some(Cell::Height(9)))
     }
 
-    /// Search for paths to `9`-height cells from the given coordinate.
-    fn search(&self, c: Coordinate, all_paths: bool) -> usize {
-        let mut stack = Vec::new();
-        let mut reachable = Vec::new();
-        let mut visited = HashSet::new();
-        stack.push(c);
-        while let Some(current) = stack.pop() {
-            if !all_paths && visited.contains(&current) {
-                continue;
-            }
-
-            visited.insert(current);
-            let current_cell = self.grid.get(current).unwrap();
-            let height = match current_cell {
-                Cell::Height(h) => *h,
-                _ => continue,
-            };
-
-            if height == 9 {
-                reachable.push(current);
-            }
-
-            let reachable_new_neighbors = current
-                .von_neumann_within(self.grid.extent())
-                .into_iter()
-                .flatten()
-                .filter(|neighbor| {
-                    matches!(self.grid.get(*neighbor), Some(Cell::Height(h)) if *h == height + 1)
-                });
-
-            stack.extend(reachable_new_neighbors);
-        }
-
-        if all_paths {
-            reachable.len()
-        } else {
-            reachable.into_iter().collect::<HashSet<_>>().len()
-        }
+    fn uphill(&self, c: Coordinate) -> impl Iterator<Item = Coordinate> + use<'_> {
+        let height = self.grid.get(c);
+        c.von_neumann_within(self.grid.extent()).into_iter().flatten().filter(move |&n| {
+            matches!((height, self.grid.get(n)), (Some(Cell::Height(a)), Some(Cell::Height(b))) if *b == a + 1)
+        })
     }
 }
 

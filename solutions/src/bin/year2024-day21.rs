@@ -27,7 +27,7 @@ fn part2(input: &str) -> usize {
 }
 
 fn main() {
-    solutions::main(part1, part2);
+    solutions::main_v1(part1, part2);
 }
 
 /// Returns the shortest paths between all pairs of characters.
@@ -232,33 +232,21 @@ struct Solver<'a> {
 }
 
 impl<'a> Solver<'a> {
-    fn get_move_count(&mut self, current: char, next: char, depth: usize) -> usize {
-        if current == next {
-            return 1;
-        }
-
-        let new_sequence = self.paths[&(current, next)];
-        self.get_sequence_length(new_sequence, depth)
-    }
-
     fn get_sequence_length(&mut self, target: &'a str, depth: usize) -> usize {
-        if let Some(&count) = self.cache.get(&(target, depth)) {
-            return count;
-        }
-
-        let mut length = 0;
-        if depth == 0 {
-            length = target.len();
-        } else {
+        use aoc_graph::{PathCountExt, from_neighbors};
+        let paths = &self.paths;
+        let graph = from_neighbors(|&(target, depth): &(&str, usize)| {
             let mut current = 'A';
-            for next in target.chars() {
-                length += self.get_move_count(current, next, depth - 1);
-                current = next;
-            }
-        }
-
-        self.cache.insert((target, depth), length);
-        length
+            target.chars().map(move |next| {
+                let previous = std::mem::replace(&mut current, next);
+                (paths[&(previous, next)], depth - 1)
+            })
+        });
+        graph
+            .count_dag_paths((target, depth), &mut self.cache, |&(sequence, depth)| {
+                (depth == 0).then_some(sequence.len())
+            })
+            .expect("keypad sequence count failed")
     }
 
     fn score(&mut self, sequence: &'a str, depth: usize) -> usize {

@@ -3,84 +3,77 @@
 //! https://adventofcode.com/2026/day/7
 
 use bevy_math::{IVec2, U64Vec2};
-use core::{
-    borrow::Borrow,
-    fmt::{Debug, Display},
-    num::ParseIntError,
-    str::FromStr,
-};
+use core::{borrow::Borrow, fmt::Display, num::ParseIntError, str::FromStr};
+use solutions::Solution;
 use std::collections::HashMap;
-use tracing::{debug, info, instrument};
+use tracing::{debug, instrument};
 use z3::{
     Solver,
     ast::{Int, Real},
 };
 
-#[instrument(skip(input), level = "debug")]
-fn part1(input: &str) -> usize {
-    let instructions: Instructions = input.parse().unwrap();
-    debug!("{}", instructions);
-    let shovel = instructions.find("SHOVEL");
-    info!(?shovel);
-    0
-}
-
-#[instrument(skip(input), level = "debug")]
-fn part2(input: &str) -> usize {
-    let instructions: Instructions = input.parse().unwrap();
-    let solver = Solver::new();
-    fn coordinates(name: &Name) -> (Real, Real) {
-        (
-            Real::new_const(format!("{name}_x")),
-            Real::new_const(format!("{name}_y")),
-        )
+#[allow(refining_impl_trait)]
+impl Solution for Instructions {
+    #[instrument(skip(self), level = "debug")]
+    fn part1(&mut self) -> U64Vec2 {
+        debug!("{}", self);
+        self.find("SHOVEL")
     }
 
-    for Instruction { name, location } in &instructions.original {
-        let (x, y) = coordinates(name);
-        match location {
-            Location::Absolute(position) => {
-                solver.assert(x.eq(Int::from_u64(position.x).to_real()));
-                solver.assert(y.eq(Int::from_u64(position.y).to_real()));
-            }
-            Location::Relative(offset, other) => {
-                let (other_x, other_y) = coordinates(other);
-                let dx = Int::from_i64(offset.x.into()).to_real();
-                let dy = Int::from_i64(offset.y.into()).to_real();
-                solver.assert(x.eq(other_x + dx));
-                solver.assert(y.eq(other_y + dy));
-            }
-            Location::Between(a, b) => {
-                let (a_x, a_y) = coordinates(a);
-                let (b_x, b_y) = coordinates(b);
-                let two = Real::from_rational(2, 1);
-                solver.assert((&x * &two).eq(a_x + b_x));
-                solver.assert((&y * &two).eq(a_y + b_y));
+    #[instrument(skip(self), level = "debug")]
+    fn part2(&mut self) -> U64Vec2 {
+        let solver = Solver::new();
+        fn coordinates(name: &Name) -> (Real, Real) {
+            (
+                Real::new_const(format!("{name}_x")),
+                Real::new_const(format!("{name}_y")),
+            )
+        }
+
+        for Instruction { name, location } in &self.original {
+            let (x, y) = coordinates(name);
+            match location {
+                Location::Absolute(position) => {
+                    solver.assert(x.eq(Int::from_u64(position.x).to_real()));
+                    solver.assert(y.eq(Int::from_u64(position.y).to_real()));
+                }
+                Location::Relative(offset, other) => {
+                    let (other_x, other_y) = coordinates(other);
+                    let dx = Int::from_i64(offset.x.into()).to_real();
+                    let dy = Int::from_i64(offset.y.into()).to_real();
+                    solver.assert(x.eq(other_x + dx));
+                    solver.assert(y.eq(other_y + dy));
+                }
+                Location::Between(a, b) => {
+                    let (a_x, a_y) = coordinates(a);
+                    let (b_x, b_y) = coordinates(b);
+                    let two = Real::from_rational(2, 1);
+                    solver.assert((&x * &two).eq(a_x + b_x));
+                    solver.assert((&y * &two).eq(a_y + b_y));
+                }
             }
         }
+
+        // match solver.check() {
+        //     z3::SatResult::Sat => {}
+        //     z3::SatResult::Unknown => panic!("Location instructions contradict each other."),
+        //     z3::SatResult::Unsat => {
+        //         panic!("Solver could not decide: {:?}", solver.get_reason_unknown())
+        //     }
+        // }
+
+        let (x, y) = coordinates(&Name("X".into()));
+        let xy = solver
+            .check_and_get_model([x.to_int(), y.to_int()], false)
+            .unwrap()
+            .map(|i| i.as_u64().unwrap());
+
+        xy.into()
     }
-
-    // match solver.check() {
-    //     z3::SatResult::Sat => {}
-    //     z3::SatResult::Unknown => panic!("Location instructions contradict each other."),
-    //     z3::SatResult::Unsat => {
-    //         panic!("Solver could not decide: {:?}", solver.get_reason_unknown())
-    //     }
-    // }
-
-    let (x, y) = coordinates(&Name("X".into()));
-    let xy = solver
-        .check_and_get_model([x.to_int(), y.to_int()], false)
-        .unwrap()
-        .map(|i| i.as_u64().unwrap());
-
-    let coordinate = U64Vec2::from(xy);
-    info!(?coordinate);
-    0
 }
 
 fn main() {
-    solutions::main(part1, part2);
+    solutions::main::<Instructions>()
 }
 
 struct Instructions {
@@ -121,24 +114,34 @@ impl Display for Instructions {
 
 impl Instructions {
     /// Find the location of `source`
-    fn find<Q>(&self, source: &Q) -> U64Vec2
-    where
-        Name: Borrow<Q>,
-        Q: core::hash::Hash + Eq + Debug + ?Sized,
-    {
-        let location = self.lookup.get(source).ok_or(source.borrow()).unwrap();
-
-        match location {
-            Location::Absolute(absolute) => *absolute,
-            Location::Relative(offset, name) => {
-                (self.find::<Name>(name).as_i64vec2() + offset.as_i64vec2()).as_u64vec2()
+    fn find(&self, source: &str) -> U64Vec2 {
+        use aoc_graph::{DagExt, from_neighbors};
+        let (root, _) = self.lookup.get_key_value(source).expect("unknown location");
+        let graph = from_neighbors(|&id: &&Name| {
+            match self.lookup.get(id) {
+                Some(Location::Relative(_, name)) => [Some(name), None],
+                Some(Location::Between(a, b)) => [Some(a), Some(b)],
+                _ => [None, None],
             }
-            Location::Between(a, b) => {
-                let a = self.find::<Name>(a);
-                let b = self.find::<Name>(b);
-                (a + b) / 2
-            }
-        }
+            .into_iter()
+            .flatten()
+        });
+        graph
+            .dag_fold(
+                root,
+                &mut HashMap::<_, U64Vec2>::new(),
+                |_| Ok::<_, &Name>(None),
+                |&id, inputs| {
+                    Ok(match self.lookup.get(id).ok_or(id)? {
+                        Location::Absolute(position) => *position,
+                        Location::Relative(offset, _) => {
+                            (inputs[0].1.as_i64vec2() + offset.as_i64vec2()).as_u64vec2()
+                        }
+                        Location::Between(_, _) => (inputs[0].1 + inputs[1].1) / 2,
+                    })
+                },
+            )
+            .expect("invalid location dependency")
     }
 }
 
@@ -254,12 +257,7 @@ mod tests {
     fn part1_example() {
         setup_tracing();
         let input = include_str!("../../data/examples/2026/07/1.txt");
-        assert_eq!(0, part1(input));
-    }
-
-    #[test]
-    fn part2_example() {
-        let input = include_str!("../../data/examples/2026/07/1.txt");
-        assert_eq!(0, part2(input));
+        let mut instructions: Instructions = input.parse().unwrap();
+        assert_eq!(U64Vec2 { x: 10185, y: 13797 }, instructions.part1());
     }
 }

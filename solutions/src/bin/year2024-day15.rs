@@ -25,7 +25,7 @@ fn part2(input: &str) -> usize {
 }
 
 fn main() {
-    solutions::main(part1, part2)
+    solutions::main_v1(part1, part2)
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -84,118 +84,64 @@ impl fmt::Display for WarehouseGrid {
 }
 
 impl WarehouseGrid {
-    /// Checks if cell at the given `coordinate` can be moved the given `direction`.
-    ///
-    /// Records the moves in the `moves` hashmap.
-    fn can_move(&self, coordinate: Coordinate, direction: Direction) -> bool {
-        let current_cell = self.0.get(coordinate).unwrap();
-        match current_cell {
-            Cell::Wall => false,
-            Cell::Robot => {
-                // a robot can move if the next cell can [recursively] move
-                coordinate
-                    .try_move(direction)
-                    .is_some_and(|coord| self.can_move(coord, direction))
-            }
-            Cell::Box => {
-                // a box can move if the next cell can [recursively] move
-                coordinate
-                    .try_move(direction)
-                    .is_some_and(|coord| self.can_move(coord, direction))
-            }
-            Cell::LeftBox => {
-                // if moving vertically, a left box can move if the next cell can [recursively] move and the cell to the right can [recursively] move
-                // otherwise, if moving horizontally, a left box can move if the next cell can [recursively] move
-                if direction.is_vertical() {
-                    let left = coordinate.try_move(direction);
-                    let right = left.and_then(|c| c.try_move(Direction::Right));
-
-                    left.is_some_and(|coord| self.can_move(coord, direction))
-                        && right.is_some_and(|coord| self.can_move(coord, direction))
-                } else {
-                    coordinate
-                        .try_move(direction)
-                        .is_some_and(|coord| self.can_move(coord, direction))
-                }
-            }
-            Cell::RightBox => {
-                // if moving vertically, a right box can move if the next cell can [recursively] move and the cell to the left can [recursively] move
-                // otherwise, if moving horizontally, a right box can move if the next cell can [recursively] move
-                if direction.is_vertical() {
-                    let right = coordinate.try_move(direction);
-                    let left = right.and_then(|c| c.try_move(Direction::Left));
-                    right.is_some_and(|coord| self.can_move(coord, direction))
-                        && left.is_some_and(|coord| self.can_move(coord, direction))
-                } else {
-                    coordinate
-                        .try_move(direction)
-                        .is_some_and(|coord| self.can_move(coord, direction))
-                }
-            }
-            Cell::Empty => {
-                // an empty cell can always move
-                true
-            }
-        }
+    fn footprint(&self, anchor: Coordinate) -> impl Iterator<Item = Coordinate> + use<> {
+        let right = matches!(self.0.get(anchor), Some(Cell::LeftBox))
+            .then(|| anchor.try_move(Direction::Right).unwrap());
+        std::iter::once(anchor).chain(right)
     }
 
-    /// Shift the cell at the given `coordinate` in the given `direction`, updating the grid with any movable boxes along the way.
-    ///
-    /// A cell replaces its destination cell, and the the original cell is replaced with an empty cell.
-    ///
-    /// This method assumes that it is valid to move the cell in the given direction.
-    /// This includes any boxes that need to be moved, and their other halves if they are a multi-cell box.
-    fn shift(&mut self, coordinate: Coordinate, direction: Direction) {
-        let current_cell = *self.0.get(coordinate).unwrap();
-        let destination = coordinate.try_move(direction).unwrap();
-        let destination_cell = *self.0.get(destination).unwrap();
-        *self.0.get_mut(coordinate).unwrap() = Cell::Empty;
-        match destination_cell {
-            Cell::Empty => {}
-            Cell::Box => {
-                self.shift(destination, direction);
-            }
-            Cell::LeftBox => {
-                // if moving vertically, need to move both sides of the box,
-                // otherwise, if moving horizontally, can move as if normal
-                if direction.is_vertical() {
-                    self.shift(destination.try_move(Direction::Right).unwrap(), direction);
-                }
+    fn move_plan(
+        &self,
+        robot: Coordinate,
+        direction: Direction,
+    ) -> Option<Vec<(Coordinate, Cell)>> {
+        use aoc_graph::{DfsEvent, DfsExt, from_neighbors};
 
-                self.shift(destination, direction);
-            }
-            Cell::RightBox => {
-                // if moving vertically, need to move both sides of the box,
-                // otherwise, if moving horizontally, can move as if normal
-                if direction.is_vertical() {
-                    self.shift(destination.try_move(Direction::Left).unwrap(), direction);
+        // A wide box is one vertex, keyed by its left half. `None` is a blocker.
+        let dependencies = from_neighbors(|&anchor: &Option<Coordinate>| {
+            anchor.into_iter().flat_map(|anchor| {
+                self.footprint(anchor).filter_map(move |cell| {
+                    let next = cell.try_move(direction);
+                    let occupant = match next.and_then(|c| self.0.get(c)) {
+                        None | Some(Cell::Wall) => return Some(None),
+                        Some(Cell::Empty) => return None,
+                        Some(Cell::RightBox) => next.unwrap().try_move(Direction::Left),
+                        _ => next,
+                    };
+                    (occupant != Some(anchor)).then_some(occupant)
+                })
+            })
+        });
+        let mut moves = Vec::new();
+        for event in dependencies.dfs(Some(robot)) {
+            match event {
+                DfsEvent::Discover(None) => return None,
+                DfsEvent::Finish(Some(anchor)) => {
+                    moves.extend(self.footprint(anchor).map(|c| (c, *self.0.get(c).unwrap())));
                 }
-
-                self.shift(destination, direction);
-            }
-            Cell::Wall => {
-                unreachable!("Moving into a wall is invalid")
-            }
-            Cell::Robot => {
-                unreachable!("Moving into a robot is invalid")
+                _ => {}
             }
         }
-
-        *self.0.get_mut(destination).unwrap() = current_cell;
+        Some(moves)
     }
 
     /// Tries to move the robot in the given direction, shifting any boxes in the direction if possible. Returns the robots new coordinate.
     fn try_move_robot(&mut self, robot_coordinate: Coordinate, direction: Direction) -> Coordinate {
-        // find the first empty or wall cell from the robot in the direction of the move
         trace!("Move: {direction:?}");
-        if self.can_move(robot_coordinate, direction) {
-            self.shift(robot_coordinate, direction);
-            trace!("{}", self);
-            robot_coordinate.try_move(direction).unwrap()
-        } else {
-            // the robot cannot move
-            robot_coordinate
+        let Some(moves) = self.move_plan(robot_coordinate, direction) else {
+            return robot_coordinate;
+        };
+        for &(coordinate, _) in &moves {
+            *self.0.get_mut(coordinate).unwrap() = Cell::Empty;
         }
+        for (coordinate, cell) in moves {
+            *self
+                .0
+                .get_mut(coordinate.try_move(direction).unwrap())
+                .unwrap() = cell;
+        }
+        trace!("{}", self);
+        robot_coordinate.try_move(direction).unwrap()
     }
 
     /// Finds the coordinate of the robot.
@@ -310,6 +256,28 @@ impl FromStr for Warehouse {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_wall_in_front_of_one_box_half_blocks_the_whole_push() {
+        let input = "######\n#..#.#\n#.[].#\n#.@..#\n######\n";
+        let mut grid = WarehouseGrid(Grid::new(
+            input
+                .lines()
+                .map(|line| {
+                    line.chars()
+                        .map(|c| match c {
+                            '[' => Cell::LeftBox,
+                            ']' => Cell::RightBox,
+                            _ => Cell::try_from(c).unwrap(),
+                        })
+                        .collect()
+                })
+                .collect(),
+        ));
+        let robot = grid.find_robot().unwrap();
+        assert_eq!(grid.try_move_robot(robot, Direction::Up), robot);
+        assert_eq!(grid.to_string(), input);
+    }
 
     #[test]
     fn part1_example1() {

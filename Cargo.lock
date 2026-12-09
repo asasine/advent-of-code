@@ -235,6 +235,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "330a5ed07fa54e4702c9d6c4174f74427fc0ef6e214bbd677ae50a5099946470"
 
 [[package]]
+name = "aoc-graph"
+version = "0.1.0"
+
+[[package]]
 name = "approx"
 version = "0.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5346,6 +5350,7 @@ name = "solutions"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "aoc-graph",
  "bevy_math 0.19.1",
  "itertools 0.15.0",
  "nalgebra",

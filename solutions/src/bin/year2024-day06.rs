@@ -2,8 +2,12 @@
 //!
 //! https://adventofcode.com/2024/day/6
 
+use aoc_graph::{WalkEnd, from_successor, walk};
 use core::fmt;
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    ops::ControlFlow,
+};
 
 use solutions::grid::Direction;
 use tracing::{debug, instrument};
@@ -15,7 +19,7 @@ fn part1(input: &str) -> usize {
 
 fn part1_impl<const N: usize>(input: &str) -> usize {
     let grid = Grid::<N>::from_input(input);
-    let (_, visited) = grid.walk_guard();
+    let visited = grid.guard_visits();
     let grid = VisitedGrid {
         grid: grid.data,
         visited,
@@ -198,31 +202,34 @@ impl<const N: usize> Grid<N> {
         &self.data[pos.y][pos.x]
     }
 
-    fn get_mut(&mut self, pos: Coordinate) -> &mut Cell {
-        &mut self.data[pos.y][pos.x]
+    fn guard_visits(&self) -> HashSet<Guard> {
+        let mut visited = HashSet::new();
+        self.guard_walk(None, &mut visited);
+        visited
     }
 
-    /// Walk the guard until it leaves the grid or encounters a loop.
-    fn walk_guard(&self) -> (WalkResult, HashSet<Guard>) {
-        let grid = self.clone();
-        let mut visited = HashSet::new();
-        let mut guard = Some(grid.guard);
-        while let Some(current_guard) = guard {
-            if visited.contains(&current_guard) {
-                return (WalkResult::Loop, visited);
-            }
-
-            visited.insert(current_guard);
-            guard = current_guard
+    fn guard_walk(
+        &self,
+        obstruction: Option<Coordinate>,
+        visited: &mut HashSet<Guard>,
+    ) -> WalkResult {
+        let graph = from_successor(|current: &Guard| {
+            current
                 .position
-                .checked_add(current_guard.direction, N)
-                .map(|next_pos| match grid.get(next_pos) {
-                    Cell::Obstruction => current_guard.turn_right(),
-                    _ => current_guard.move_to(next_pos),
-                });
+                .checked_add(current.direction, N)
+                .map(|next| {
+                    if obstruction == Some(next) || matches!(self.get(next), Cell::Obstruction) {
+                        current.turn_right()
+                    } else {
+                        current.move_to(next)
+                    }
+                })
+        });
+        match walk(&graph, self.guard, visited, |_| ControlFlow::Continue(())) {
+            WalkEnd::Exit => WalkResult::Exit,
+            WalkEnd::Repeat(_) => WalkResult::Loop,
+            WalkEnd::Goal(_) => unreachable!("the walk has no goal"),
         }
-
-        (WalkResult::Exit, visited)
     }
 }
 
@@ -297,7 +304,7 @@ fn part2(input: &str) -> usize {
 fn part2_impl<const N: usize>(input: &str) -> usize {
     let grid = Grid::<N>::from_input(input);
     let visited = {
-        let (_, visited) = grid.walk_guard();
+        let visited = grid.guard_visits();
         let grid = VisitedGrid {
             grid: grid.data,
             visited,
@@ -306,21 +313,18 @@ fn part2_impl<const N: usize>(input: &str) -> usize {
         grid.get_visited_coordinates()
     };
 
-    let mut looping_obstructions = HashSet::new();
-    for extra in visited {
-        let mut grid = grid.clone();
-        *grid.get_mut(extra) = Cell::Obstruction;
-        let (walk_result, _) = grid.walk_guard();
-        if walk_result == WalkResult::Loop {
-            looping_obstructions.insert(extra);
-        }
-    }
-
-    looping_obstructions.len()
+    let mut scratch = HashSet::new();
+    visited
+        .into_iter()
+        .filter(|&extra| {
+            scratch.clear();
+            grid.guard_walk(Some(extra), &mut scratch) == WalkResult::Loop
+        })
+        .count()
 }
 
 fn main() {
-    solutions::main(part1, part2)
+    solutions::main_v1(part1, part2)
 }
 
 #[cfg(test)]

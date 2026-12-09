@@ -2,11 +2,11 @@
 //!
 //! https://adventofcode.com/2025/day/8
 
+use aoc_graph::DisjointSets;
 use core::str::FromStr;
 use itertools::Itertools;
 use nalgebra::Point3;
-use std::collections::{HashMap, HashSet};
-use tracing::{instrument, trace};
+use tracing::instrument;
 
 #[instrument(skip(input), level = "debug")]
 fn part1(input: &str) -> usize {
@@ -20,7 +20,7 @@ fn part2(input: &str) -> usize {
 }
 
 fn main() {
-    solutions::main(part1, part2);
+    solutions::main_v1(part1, part2);
 }
 
 #[derive(Debug)]
@@ -41,104 +41,40 @@ struct RunResult {
 fn run(input: &str, until: Until) -> RunResult {
     let boxes: Boxes = input.parse().unwrap();
 
-    let mut distances = HashMap::new();
-    for (i, a) in boxes.0.iter().enumerate() {
-        for b in boxes.0.iter().skip(i + 1) {
-            let dist_sq = (a.0.x - b.0.x).pow(2) + (a.0.y - b.0.y).pow(2) + (a.0.z - b.0.z).pow(2);
-            distances.insert((a, b), dist_sq);
-        }
-    }
-
-    // the value is the index of the circuit that box belongs to
-    let mut box_to_circuit = HashMap::new();
-
-    // the index is the circuit id, the value is the set of boxes in that circuit
-    let mut circuits = core::iter::repeat_n(HashSet::new(), boxes.0.len()).collect_vec();
-
-    for (i, b) in boxes.0.iter().enumerate() {
-        circuits[i].insert(i);
-        box_to_circuit.insert(*b, i);
-    }
-
-    let by_distance = distances
-        .iter()
-        .sorted_by_key(|(_, dist_sq)| **dist_sq)
+    let n = boxes.0.len();
+    let mut edges = (0..n)
+        .tuple_combinations()
+        .map(|(a, b)| {
+            let (p, q) = (boxes.0[a].0, boxes.0[b].0);
+            (
+                a,
+                b,
+                (p.x - q.x).pow(2) + (p.y - q.y).pow(2) + (p.z - q.z).pow(2),
+            )
+        })
         .collect_vec();
+    edges.sort_unstable_by_key(|&(a, b, distance)| (distance, a, b));
 
-    let iter: &mut dyn Iterator<Item = _> = match until {
-        Until::N(n) => &mut by_distance.iter().take(n),
-        Until::OneCircuit => &mut by_distance.iter(),
+    let limit = match until {
+        Until::N(n) => n,
+        Until::OneCircuit => edges.len(),
     };
-
+    let mut circuits = DisjointSets::new(0..n);
     let mut last_two = [JunctionBox(Point3::new(0, 0, 0)); 2];
-    let mut biggest_circuit = 1;
-    for ((a, b), dist_sq) in iter {
-        // combine the circuits
-
-        let a_circuit = box_to_circuit[a];
-        let b_circuit = box_to_circuit[b];
-        if a_circuit == b_circuit {
-            trace!(
-                ?a,
-                ?b,
-                dist_sq,
-                a_circuit,
-                b_circuit,
-                "already in same circuit"
-            );
-
-            continue;
-        }
-
-        let new_circuit = a_circuit.min(b_circuit);
-        let old_circuit = a_circuit.max(b_circuit);
-        trace!(
-            ?a,
-            ?b,
-            dist_sq,
-            a_circuit,
-            b_circuit,
-            new_circuit,
-            old_circuit,
-            "merging pair"
-        );
-
-        let combined: HashSet<usize> = circuits[new_circuit]
-            .union(&circuits[old_circuit])
-            .copied()
-            .collect();
-
-        trace!(?combined, "combined circuit");
-
-        // Update all boxes in both circuits to point to the new circuit
-        for &box_idx in &combined {
-            let box_ptr = &boxes.0[box_idx];
-            box_to_circuit.insert(*box_ptr, new_circuit);
-        }
-
-        biggest_circuit = biggest_circuit.max(combined.len());
-        circuits[new_circuit] = combined;
-        circuits[old_circuit].clear();
-        last_two = [**a, **b];
-
-        if matches!(until, Until::OneCircuit) && biggest_circuit == boxes.0.len() {
-            // we've combined all the boxes into one circuit, we're done
-            break;
+    for edge in circuits.consider_edges(edges.into_iter().take(limit)) {
+        let (a, b, _, merged) = edge.expect("box index missing from connectivity set");
+        if let Some(merged) = merged {
+            last_two = [boxes.0[a], boxes.0[b]];
+            if matches!(until, Until::OneCircuit) && merged.components == 1 {
+                break;
+            }
         }
     }
 
     let product = circuits
-        .iter()
-        .enumerate()
-        .inspect(|(i, circuit)| {
-            if !circuit.is_empty() {
-                trace!(i, len = circuit.len(), ?circuit, "final circuit")
-            }
-        })
-        .sorted_unstable_by(|a, b| a.1.len().cmp(&b.1.len()).reverse())
+        .component_sizes()
+        .sorted_unstable_by(|a, b| b.cmp(a))
         .take(3)
-        .inspect(|(i, circuit)| trace!(i, len = circuit.len(), "final circuit"))
-        .map(|(_, circuit)| circuit.len())
         .product();
 
     RunResult { product, last_two }

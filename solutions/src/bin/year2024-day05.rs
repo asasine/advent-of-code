@@ -57,25 +57,32 @@ impl<const N: usize> Rules<N> {
     }
 
     fn is_correct_order(&self, update: &Update) -> bool {
-        update.0.is_sorted_by(|a, b| self.must_print_before(*a, *b))
+        aoc_graph::is_topological(self, &update.0)
     }
 
     /// Corrects the order of the update according to the rules.
     fn correct(&self, update: &Update) -> Update {
-        let mut corrected = update.0.clone();
-        corrected.sort_by(|a, b| {
-            if self.must_print_before(*a, *b) {
-                std::cmp::Ordering::Less
-            } else {
-                std::cmp::Ordering::Equal
-            }
-        });
-
-        Update(corrected)
+        use aoc_graph::DagExt;
+        let graph = aoc_graph::induced_on(self, update.0.iter().copied());
+        Update(
+            graph
+                .topological_order(|_| ())
+                .expect("cyclic print rules in update"),
+        )
     }
 
     fn must_print_before(&self, a: usize, b: usize) -> bool {
         self.rules[a][b]
+    }
+}
+
+impl<const N: usize> aoc_graph::Graph for Rules<N> {
+    type Vertex = usize;
+}
+impl<const N: usize> aoc_graph::OutEdges for Rules<N> {
+    type Edge<'g> = ();
+    fn out_edges<'g>(&'g self, &from: &usize) -> impl Iterator<Item = (usize, ())> + use<'g, N> {
+        (0..N).filter_map(move |to| self.must_print_before(from, to).then_some((to, ())))
     }
 }
 
@@ -107,7 +114,7 @@ fn part2(input: &str) -> usize {
 }
 
 fn main() {
-    solutions::main(part1, part2)
+    solutions::main_v1(part1, part2)
 }
 
 #[cfg(test)]

@@ -2,9 +2,9 @@
 //!
 //! https://adventofcode.com/2025/day/10
 
+use aoc_graph::{bfs_to, from_edges};
 use core::{fmt::Display, num::ParseIntError, str::FromStr};
 use itertools::Itertools;
-use std::collections::{HashMap, HashSet, VecDeque};
 use tracing::{instrument, trace, warn};
 use z3::Optimize;
 
@@ -37,7 +37,7 @@ fn part2(input: &str) -> usize {
 }
 
 fn main() {
-    solutions::main(part1, part2);
+    solutions::main_v1(part1, part2);
 }
 
 /// An individual indicator light, either on or off.
@@ -94,20 +94,6 @@ impl IndicatorLights {
     /// Toggle the indicator light at the given index.
     fn toggle(&mut self, index: usize) {
         self.0[index].toggle();
-    }
-
-    /// Create an iterator of all possible permutations of indicator lights of the given length.
-    fn all_permutations(len: usize) -> impl Iterator<Item = IndicatorLights> {
-        (0..(1 << len)).map(move |state| {
-            let mut lights = IndicatorLights::all_off(len);
-            for i in 0..len {
-                if (state & (1 << i)) != 0 {
-                    lights.0[i] = IndicatorLight::On;
-                }
-            }
-
-            lights
-        })
     }
 }
 
@@ -252,72 +238,28 @@ struct Machine {
 impl Machine {
     /// Find the shortest sequence of button presses that will leave the indicator lights in the required state.
     fn find_shortest_button_sequence_for_lights(&self) -> Option<Vec<Button>> {
-        // each button press toggles the lights at the button's indices
-        // represent each combination of lights as a node in a graph, with edges between nodes for each button press
-        // use BFS to find the shortest path from the initial state (all lights off) to the required state
-
-        let mut adjacency_list: HashMap<IndicatorLights, HashSet<(Button, IndicatorLights)>> =
-            HashMap::new();
-
-        for button in &self.buttons.0 {
-            // for each possible light state, compute the resulting light state after pressing this button
-            // there are 2^n possible light states, where n is the number of lights
-            let num_lights = self.required_indicator_lights.0.len();
-            let all_lights = IndicatorLights::all_permutations(num_lights);
-            for current_lights in all_lights {
-                let mut new_lights = current_lights.clone();
-                button.press(&mut new_lights);
-                trace!(%current_lights, %button, %new_lights, "button press");
-                adjacency_list
-                    .entry(current_lights)
-                    .or_default()
-                    .insert((button.clone(), new_lights));
-            }
-        }
-
-        // search for the shortest path from all-off to required lights
-        let start_lights = IndicatorLights::all_off(self.required_indicator_lights.0.len());
-        let target_lights = &self.required_indicator_lights;
-        let mut queue = VecDeque::new();
-        let mut visited: HashSet<IndicatorLights> = HashSet::new();
-        let mut parents: HashMap<IndicatorLights, (Button, IndicatorLights)> = HashMap::new();
-        queue.push_back(start_lights.clone());
-        visited.insert(start_lights);
-        while let Some(current_lights) = queue.pop_front() {
-            if &current_lights == target_lights {
-                // found a path to the target lights
-                let mut path = Vec::new();
-                let mut lights = current_lights;
-                while let Some((button, parent_lights)) = parents.get(&lights) {
-                    let button_index = self.buttons.0.iter().position(|b| b == button).unwrap();
-                    path.push(button_index);
-                    lights = parent_lights.clone();
-                }
-                path.reverse();
-                let buttons = Buttons(
-                    path.into_iter()
-                        .map(|index| self.buttons.0[index].clone())
-                        .collect(),
-                );
-                trace!(machine = %self, %buttons, "found button sequence");
-                return Some(buttons.0);
-            }
-
-            if let Some(neighbors) = adjacency_list.get(&current_lights) {
-                for (button, neighbor_lights) in neighbors {
-                    if !visited.contains(neighbor_lights) {
-                        visited.insert(neighbor_lights.clone());
-                        parents.insert(
-                            neighbor_lights.clone(),
-                            (button.clone(), current_lights.clone()),
-                        );
-                        queue.push_back(neighbor_lights.clone());
-                    }
-                }
-            }
-        }
-
-        None
+        let graph = from_edges(|lights: &IndicatorLights| {
+            let lights = lights.clone();
+            self.buttons
+                .0
+                .iter()
+                .enumerate()
+                .map(move |(index, button)| {
+                    let mut next = lights.clone();
+                    button.press(&mut next);
+                    (next, index)
+                })
+        });
+        let target = &self.required_indicator_lights;
+        let start = IndicatorLights::all_off(target.0.len());
+        let (_, parents) = bfs_to(&graph, start, |lights| lights == target, |&index| index)?;
+        let mut buttons: Vec<_> = parents
+            .edges_to_root(target)
+            .map(|&index| self.buttons.0[index].clone())
+            .collect();
+        buttons.reverse();
+        trace!(machine = %self, buttons = %Buttons(buttons.clone()), "found button sequence");
+        Some(buttons)
     }
 
     /// Find the shortest sequence of button presses that will set the joltage counters to their required values.

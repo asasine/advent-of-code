@@ -57,28 +57,19 @@ fn combined(input: &str) -> (usize, usize) {
 }
 
 fn dfs<'a>(line: &'a str, patterns: &[&str], cache: &mut HashMap<&'a str, usize>) -> usize {
-    if line.is_empty() {
-        return 1;
-    }
-
-    if let Some(&count) = cache.get(line) {
-        return count;
-    }
-
-    let count = patterns
-        .iter()
-        .filter_map(|&pattern| {
-            line.strip_prefix(pattern)
-                .map(|suffix| dfs(suffix, patterns, cache))
-        })
-        .sum();
-
-    cache.insert(line, count);
-    count
+    use aoc_graph::{PathCountExt, from_neighbors};
+    let graph = from_neighbors(|&suffix: &&'a str| {
+        patterns
+            .iter()
+            .filter_map(move |&pattern| suffix.strip_prefix(pattern))
+    });
+    graph
+        .count_dag_paths(line, cache, |suffix| suffix.is_empty().then_some(1))
+        .expect("pattern path count failed")
 }
 
 fn main() {
-    solutions::main(part1, part2)
+    solutions::main_v1(part1, part2)
 }
 
 #[cfg(test)]

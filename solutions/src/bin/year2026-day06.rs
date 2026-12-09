@@ -2,66 +2,68 @@
 //!
 //! https://adventofcode.com/2026/day/6
 
+use aoc_graph::{BfsExt, from_neighbors};
 use bevy_math::{IVec2, UVec2, Vec2Swizzles};
 use core::{
+    fmt::Display,
     num::ParseIntError,
     ops::{Add, Sub},
     str::FromStr,
 };
 use itertools::Itertools;
-use std::collections::{HashMap, HashSet, vec_deque::VecDeque};
+use solutions::Solution;
+use std::collections::{HashMap, HashSet};
 use tracing::{debug, info, instrument};
 
-#[instrument(skip(input), level = "debug")]
-fn part1(input: &str) -> usize {
-    let instruction_manual: InstructionManual = input.parse().unwrap();
-    let size = instruction_manual.size();
-    let corners = instruction_manual.find_corners();
-    debug!(
-        ?size, corners = ?corners
-    );
+#[allow(refining_impl_trait)]
+impl Solution for InstructionManual {
+    #[instrument(skip(self), level = "debug")]
+    fn part1(&mut self) -> Id {
+        let size = self.size();
+        let corners = self.find_corners();
+        debug!(
+            ?size, corners = ?corners
+        );
 
-    let distances = corners.map(|u| instruction_manual.bfs(u));
-    debug!(?distances);
+        let distances = corners.map(|u| self.bfs(u));
+        debug!(?distances);
 
-    let center = distances
-        .iter()
-        .map(|distances| {
-            distances
-                .iter()
-                .filter_map(|(&v, &dist)| {
-                    if dist == (size - Distance(1)) {
-                        Some(v)
-                    } else {
-                        None
-                    }
-                })
-                .collect::<HashSet<_>>()
-        })
-        .reduce(|acc, next| &acc & &next)
-        .unwrap();
+        let center = distances
+            .iter()
+            .map(|distances| {
+                distances
+                    .iter()
+                    .filter_map(|(&v, &dist)| {
+                        if dist == (size - Distance(1)) {
+                            Some(v)
+                        } else {
+                            None
+                        }
+                    })
+                    .collect::<HashSet<_>>()
+            })
+            .reduce(|acc, next| &acc & &next)
+            .unwrap();
 
-    info!(?center);
+        info!(?center);
 
-    center.iter().exactly_one().unwrap().0
-}
+        center.into_iter().exactly_one().unwrap()
+    }
 
-#[instrument(skip(input), level = "debug")]
-fn part2(input: &str) -> String {
-    let instruction_manual: InstructionManual = input.parse().unwrap();
-    let known = [
-        (Id(1), UVec2 { x: 47, y: 30 }),
-        (Id(2), UVec2 { x: 29, y: 59 }),
-        (Id(3), UVec2 { x: 56, y: 35 }),
-    ];
+    #[instrument(skip(self), level = "debug")]
+    fn part2(&mut self) -> UVec2 {
+        let known = [
+            (Id(1), UVec2 { x: 47, y: 30 }),
+            (Id(2), UVec2 { x: 29, y: 59 }),
+            (Id(3), UVec2 { x: 56, y: 35 }),
+        ];
 
-    let coordinate = instruction_manual.find_absolute(Id(2026), &known).unwrap();
-    info!(?coordinate);
-    format!("{},{}", coordinate.x, coordinate.y)
+        self.find_absolute(Id(2026), &known).unwrap()
+    }
 }
 
 fn main() {
-    solutions::main(part1, part2);
+    solutions::main::<InstructionManual>()
 }
 
 struct InstructionManual(HashMap<Id, HashSet<Id>>);
@@ -108,24 +110,10 @@ impl InstructionManual {
 
     /// Search from `source`, returning a map of distances to every other vertex.
     fn bfs(&self, source: Id) -> HashMap<Id, Distance> {
-        debug!("DFS from {:?}", source);
-        let mut queue = VecDeque::from([source]);
-        let mut explored = HashSet::from([source]);
-        let mut parents = HashMap::new();
-        let mut distances = HashMap::from([(source, Default::default())]);
-        while let Some(source) = queue.pop_front() {
-            if let Some(targets) = self.0.get(&source) {
-                for &target in targets {
-                    if explored.insert(target) {
-                        parents.insert(target, source);
-                        distances.insert(target, *distances.get(&source).unwrap() + Distance(1));
-                        queue.push_back(target);
-                    }
-                }
-            }
-        }
-
-        distances
+        from_neighbors(|source| self.0.get(source).into_iter().flatten().copied())
+            .bfs(source)
+            .map(|visit| (visit.vertex, Distance(visit.depth)))
+            .collect()
     }
 
     /// Recover the grid's orientation and translation from three noncollinear anchors.
@@ -187,6 +175,12 @@ impl FromStr for Id {
     }
 }
 
+impl Display for Id {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt(f)
+    }
+}
+
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 struct Distance(usize);
 
@@ -214,14 +208,16 @@ mod tests {
     #[test]
     fn part1_example() {
         let input = include_str!("../../data/examples/2026/06/1.txt");
-        assert_eq!(6, part1(input));
+        let mut instruction_manual: InstructionManual = input.parse().unwrap();
+        assert_eq!(Id(6), instruction_manual.part1());
     }
 
     #[test]
     fn part2_example() {
         setup_tracing();
         let input = include_str!("../../data/examples/2026/06/1.txt");
-        let instruction_manual: InstructionManual = input.parse().unwrap();
+        let mut instruction_manual: InstructionManual = input.parse().unwrap();
+        instruction_manual.part1();
         assert_eq!(
             Some(UVec2 { x: 12, y: 22 }),
             instruction_manual.find_absolute(

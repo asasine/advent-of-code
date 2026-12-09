@@ -4,7 +4,7 @@
 
 use core::fmt;
 use std::{
-    collections::{hash_map::Entry, HashMap, HashSet},
+    collections::{HashMap, HashSet},
     str::FromStr,
 };
 
@@ -71,10 +71,12 @@ fn part2(input: &str) -> String {
 
         // all XORs should have two inputs that are x or y, or an output that is a z
         if gate.op == GateOperation::Xor
-            && !(gate.a.is_xy() && gate.b.is_xy()) && !gate.output.is_z() {
-                trace!("Invalid XOR error: {}", gate);
-                errors.insert(gate.output);
-            }
+            && !(gate.a.is_xy() && gate.b.is_xy())
+            && !gate.output.is_z()
+        {
+            trace!("Invalid XOR error: {}", gate);
+            errors.insert(gate.output);
+        }
 
         // all AND outputs should go to OR inputs, except for LSB
         match gate.op {
@@ -100,7 +102,7 @@ fn part2(input: &str) -> String {
 }
 
 fn main() {
-    solutions::main(part1, part2);
+    solutions::main_v1(part1, part2);
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -265,7 +267,7 @@ impl GatesAndWires {
                 .initials
                 .0
                 .iter()
-                .map(|wire| (wire.id, *wire))
+                .map(|wire| (wire.id, wire.state))
                 .collect(),
             gate_by_output: self
                 .gates
@@ -319,31 +321,32 @@ impl fmt::Display for GatesAndWires {
 }
 
 struct GatesAndWiresSolver {
-    wires: HashMap<WireIdentifier, Wire>,
+    wires: HashMap<WireIdentifier, bool>,
     gate_by_output: HashMap<WireIdentifier, Gate>,
 }
 
 impl GatesAndWiresSolver {
     fn evaluate(&mut self, id: WireIdentifier) -> bool {
-        match self.wires.entry(id) {
-            Entry::Occupied(e) => e.get().state,
-            Entry::Vacant(_) => self.evaluate_impl(id),
-        }
-    }
-
-    #[instrument(skip(self), level = "trace")]
-    fn evaluate_impl(&mut self, id: WireIdentifier) -> bool {
-        let Gate { a, b, op, .. } = *self.gate_by_output.get(&id).unwrap();
-        let a = self.evaluate(a);
-        let b = self.evaluate(b);
-        let state = match op {
-            GateOperation::And => a & b,
-            GateOperation::Or => a | b,
-            GateOperation::Xor => a ^ b,
-        };
-
-        self.wires.insert(id, Wire { id, state });
-        state
+        use aoc_graph::{DagExt, from_neighbors};
+        let gates = &self.gate_by_output;
+        let graph =
+            from_neighbors(|id| gates.get(id).into_iter().flat_map(|gate| [gate.a, gate.b]));
+        graph
+            .dag_fold(
+                id,
+                &mut self.wires,
+                |_| Ok::<_, WireIdentifier>(None),
+                |id, inputs| {
+                    let gate = gates.get(id).ok_or(*id)?;
+                    let [(_, a), (_, b)] = inputs.try_into().expect("a gate has two input pins");
+                    Ok(match gate.op {
+                        GateOperation::And => a & b,
+                        GateOperation::Or => a | b,
+                        GateOperation::Xor => a ^ b,
+                    })
+                },
+            )
+            .expect("invalid circuit dependency")
     }
 }
 

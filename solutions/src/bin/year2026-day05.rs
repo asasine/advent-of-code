@@ -4,12 +4,12 @@
 
 #![feature(integer_widen_truncate)]
 
+use aoc_graph::{Bfs, Graph, IndexedSeen, OutEdges, VertexIndex};
 use core::{
     fmt::Display,
     num::{NonZeroU8, ParseIntError},
     str::FromStr,
 };
-use std::collections::vec_deque::VecDeque;
 use tracing::{debug, instrument};
 
 #[instrument(skip(input), level = "debug")]
@@ -35,7 +35,7 @@ fn part2(input: &str) -> usize {
 }
 
 fn main() {
-    solutions::main(part1, part2);
+    solutions::main_v1(part1, part2);
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -114,32 +114,37 @@ impl Buttons {
         &self,
         max_presses: Option<usize>,
     ) -> impl IntoIterator<Item = Screen> {
-        let mut queue = VecDeque::from([(Screen(0), 0)]);
+        let mut seen = IndexedSeen::new(self);
+        let walk = Bfs::with_seen(self, Screen(0), &mut seen);
+        let walk = match max_presses {
+            Some(limit) => walk.depth_limit(limit),
+            None => walk,
+        };
+        walk.for_each(drop);
+        seen.marked_indices()
+            .map(|i| Screen(i as u16))
+            .collect::<Vec<_>>()
+    }
+}
 
-        // Screen::apply() ensures the max is 9999 so no need to allocate a HashSet
-        let mut seen = [false; 10_000];
-        seen[0] = true;
-        while let Some((screen, presses)) = queue.pop_front() {
-            if max_presses.is_some_and(|max| presses >= max) {
-                continue;
-            }
+impl Graph for Buttons {
+    type Vertex = Screen;
+}
 
-            for &button in self.0.iter() {
-                let next = screen.apply(button);
-                if let Some(seen @ false) = seen.get_mut(next.0 as usize) {
-                    *seen = true;
-                    queue.push_back((next, presses + 1));
-                }
-            }
-        }
+impl OutEdges for Buttons {
+    type Edge<'g> = ();
 
-        seen.into_iter().enumerate().filter_map(|(screen, seen)| {
-            if seen {
-                Some(Screen(screen as u16))
-            } else {
-                None
-            }
-        })
+    fn out_edges<'g>(&'g self, &screen: &Screen) -> impl Iterator<Item = (Screen, ())> + use<'g> {
+        self.0.iter().map(move |&button| (screen.apply(button), ()))
+    }
+}
+
+impl VertexIndex for Buttons {
+    fn index(&self, vertex: &Screen) -> usize {
+        usize::from(vertex.0)
+    }
+    fn index_bound(&self) -> usize {
+        10_000
     }
 }
 

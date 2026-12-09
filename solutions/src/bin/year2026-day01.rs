@@ -37,7 +37,7 @@ fn product_of_n_by_key<F: FnMut(usize) -> K, K: Ord>(input: &str, n: usize, mut 
 }
 
 fn main() {
-    solutions::main(part1, part2);
+    solutions::main_v1(part1, part2);
 }
 
 #[cfg(test)]

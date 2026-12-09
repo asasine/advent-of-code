@@ -1,11 +1,13 @@
 #![doc = include_str!("../README.md")]
 
 mod dag;
+mod property;
 mod shortest;
 mod structural;
 mod traversal;
+mod visitor;
 
-pub use {dag::*, shortest::*, structural::*, traversal::*};
+pub use {dag::*, property::*, shortest::*, structural::*, traversal::*, visitor::*};
 
 pub trait Graph {
     type Vertex;

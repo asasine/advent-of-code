@@ -1,4 +1,4 @@
-use crate::OutEdges;
+use crate::{Graph, OutEdges, ReadMap, Visitor, WriteMap};
 use std::{
     cmp::Ordering,
     collections::{BinaryHeap, HashMap},
@@ -51,11 +51,18 @@ pub enum DijkstraEvent<'a, V, E> {
     },
 }
 
-pub struct Dijkstra<'g, G: OutEdges + ?Sized, W> {
+impl<V, E> Copy for DijkstraEvent<'_, V, E> {}
+impl<V, E> Clone for DijkstraEvent<'_, V, E> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+pub struct Dijkstra<'g, G: OutEdges + ?Sized, W, M = HashMap<<G as Graph>::Vertex, u64>> {
     graph: &'g G,
     weight: W,
     queue: BinaryHeap<HeapEntry<G::Vertex>>,
-    distances: HashMap<G::Vertex, u64>,
+    distances: M,
     pending: Option<Settled<G::Vertex>>,
     failed: bool,
 }
@@ -66,24 +73,45 @@ where
     G::Vertex: Clone + Eq + Hash,
     W: FnMut(&G::Edge<'g>) -> u64,
 {
+    dijkstra_with(graph, start, weight, HashMap::new())
+}
+
+/// Use caller-provided tentative distance storage, initially empty. On early
+/// stop it can contain distances that have not been finalized. Clear it before
+/// starting an independent search. A visitor can record `Settle` events for
+/// final distances without exposing tentative entries as results.
+pub fn dijkstra_with<'g, G, W, M>(
+    graph: &'g G,
+    start: G::Vertex,
+    weight: W,
+    mut distances: M,
+) -> Dijkstra<'g, G, W, M>
+where
+    G: OutEdges + ?Sized,
+    G::Vertex: Clone,
+    W: FnMut(&G::Edge<'g>) -> u64,
+    M: ReadMap<G::Vertex, u64> + WriteMap<G::Vertex, u64>,
+{
+    distances.put(start.clone(), 0);
     Dijkstra {
         graph,
         weight,
         queue: BinaryHeap::from([HeapEntry(Settled {
-            vertex: start.clone(),
+            vertex: start,
             distance: 0,
         })]),
-        distances: HashMap::from([(start, 0)]),
+        distances,
         pending: None,
         failed: false,
     }
 }
 
-impl<'g, G, W> Dijkstra<'g, G, W>
+impl<'g, G, W, M> Dijkstra<'g, G, W, M>
 where
     G: OutEdges + ?Sized,
-    G::Vertex: Clone + Eq + Hash,
+    G::Vertex: Clone,
     W: FnMut(&G::Edge<'g>) -> u64,
+    M: ReadMap<G::Vertex, u64> + WriteMap<G::Vertex, u64>,
 {
     fn advance<B>(
         &mut self,
@@ -109,7 +137,7 @@ where
                 };
                 let outcome = match self.distances.get(&to).map(|known| distance.cmp(known)) {
                     None | Some(Ordering::Less) => {
-                        self.distances.insert(to.clone(), distance);
+                        self.distances.put(to.clone(), distance);
                         self.queue.push(HeapEntry(Settled {
                             vertex: to.clone(),
                             distance,
@@ -134,7 +162,7 @@ where
             if bound.is_some_and(|limit| visit.distance > limit) {
                 break;
             }
-            if self.distances[&visit.vertex] != visit.distance {
+            if self.distances.get(&visit.vertex) != Some(&visit.distance) {
                 continue;
             }
             if let ControlFlow::Break(value) = observe(DijkstraEvent::Settle(&visit)) {
@@ -159,17 +187,30 @@ where
         }
     }
 
+    /// Like `run_with`, but also accepts reusable and composed visitors.
+    pub fn run_with_visitor<B>(
+        self,
+        mut visitor: impl for<'a> Visitor<DijkstraEvent<'a, G::Vertex, G::Edge<'g>>, B>,
+    ) -> Result<ControlFlow<B>, DistanceOverflow> {
+        self.run_with(|event| visitor.visit(event))
+    }
+
     /// Find every matching vertex at the best distance and retain all tied
     /// predecessor incidences. Zero-cost cycles describe walks, not simple paths.
     fn optimal_goals(
         mut self,
         mut goal: impl FnMut(&G::Vertex) -> bool,
-    ) -> Result<Option<OptimalGoals<G::Vertex>>, DistanceOverflow> {
+    ) -> Result<Option<OptimalGoals<G::Vertex>>, DistanceOverflow>
+    where
+        G::Vertex: Eq + Hash,
+    {
         let mut distance = None;
         let mut goals = Vec::new();
         let mut parents = HashMap::<_, Vec<_>>::new();
         loop {
-            let visit = self.advance(distance, &mut |event| {
+            let visit = self.advance(distance, &mut |event| -> ControlFlow<
+                std::convert::Infallible,
+            > {
                 if let DijkstraEvent::Relax {
                     from, to, outcome, ..
                 } = event
@@ -184,7 +225,7 @@ where
                         Relaxation::Rejected => {}
                     }
                 }
-                ControlFlow::<std::convert::Infallible>::Continue(())
+                ControlFlow::Continue(())
             })?;
             match visit {
                 ControlFlow::Continue(Some(visit)) => {
@@ -205,11 +246,12 @@ where
     }
 }
 
-impl<'g, G, W> Iterator for Dijkstra<'g, G, W>
+impl<'g, G, W, M> Iterator for Dijkstra<'g, G, W, M>
 where
     G: OutEdges + ?Sized,
-    G::Vertex: Clone + Eq + Hash,
+    G::Vertex: Clone,
     W: FnMut(&G::Edge<'g>) -> u64,
+    M: ReadMap<G::Vertex, u64> + WriteMap<G::Vertex, u64>,
 {
     type Item = Result<Settled<G::Vertex>, DistanceOverflow>;
     fn next(&mut self) -> Option<Self::Item> {
@@ -256,6 +298,21 @@ pub trait ShortestPathExt: OutEdges {
         W: FnMut(&Self::Edge<'g>) -> u64,
     {
         dijkstra(self, start, weight)
+    }
+
+    /// Use an initially empty caller-owned tentative distance map.
+    fn dijkstra_with<'g, W, M>(
+        &'g self,
+        start: Self::Vertex,
+        weight: W,
+        distances: M,
+    ) -> Dijkstra<'g, Self, W, M>
+    where
+        Self::Vertex: Clone,
+        W: FnMut(&Self::Edge<'g>) -> u64,
+        M: ReadMap<Self::Vertex, u64> + WriteMap<Self::Vertex, u64>,
+    {
+        dijkstra_with(self, start, weight, distances)
     }
 
     /// Search the full best-distance layer and collect tied predecessors.

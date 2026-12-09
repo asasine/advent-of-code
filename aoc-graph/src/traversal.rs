@@ -1,4 +1,4 @@
-use crate::{Graph, OutEdges, Successor, Undirected, VertexIndex, Vertices};
+use crate::{Graph, OutEdges, Successor, Undirected, VertexIndex, Vertices, Visitor};
 use std::{
     collections::{HashMap, HashSet, VecDeque},
     hash::Hash,
@@ -73,6 +73,13 @@ pub enum BfsEvent<'a, V, E> {
     Finish(&'a Visit<V>),
 }
 
+impl<V, E> Copy for BfsEvent<'_, V, E> {}
+impl<V, E> Clone for BfsEvent<'_, V, E> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
 pub struct Bfs<'g, G: OutEdges + ?Sized, S = HashSet<<G as Graph>::Vertex>> {
     graph: &'g G,
     source: Option<G::Vertex>,
@@ -103,9 +110,10 @@ impl<'g, G: OutEdges + ?Sized, S: Seen<G::Vertex>> Bfs<'g, G, S> {
         }
     }
 
-    /// Include vertices at this depth without expanding them.
-    pub fn depth_limit(mut self, limit: usize) -> Self {
-        self.limit = Some(limit);
+    /// Include vertices at this depth without expanding them. `None` removes
+    /// the limit.
+    pub fn depth_limit(mut self, limit: impl Into<Option<usize>>) -> Self {
+        self.limit = limit.into();
         self
     }
 
@@ -166,6 +174,17 @@ impl<'g, G: OutEdges + ?Sized, S: Seen<G::Vertex>> Bfs<'g, G, S> {
         while self.advance(&mut observe)?.is_some() {}
         ControlFlow::Continue(())
     }
+
+    /// Like `run_with`, but also accepts reusable and composed visitors.
+    pub fn run_with_visitor<B>(
+        self,
+        mut visitor: impl for<'a> Visitor<BfsEvent<'a, G::Vertex, G::Edge<'g>>, B>,
+    ) -> ControlFlow<B>
+    where
+        G::Vertex: Clone,
+    {
+        self.run_with(|event| visitor.visit(event))
+    }
 }
 
 impl<G: OutEdges + ?Sized, S: Seen<G::Vertex>> Iterator for Bfs<'_, G, S>
@@ -187,6 +206,15 @@ pub trait BfsExt: OutEdges {
         Self::Vertex: Clone + Eq + Hash,
     {
         bfs(self, start)
+    }
+
+    /// Run with caller-supplied marks instead of a hash set.
+    fn bfs_with_seen<S: Seen<Self::Vertex>>(
+        &self,
+        start: Self::Vertex,
+        seen: S,
+    ) -> Bfs<'_, Self, S> {
+        Bfs::with_seen(self, start, seen)
     }
 }
 impl<G: OutEdges + ?Sized> BfsExt for G {}
@@ -251,6 +279,13 @@ pub enum DfsObservation<'a, V, E> {
     Discover(&'a V),
     ExamineEdge { from: &'a V, to: &'a V, edge: &'a E },
     Finish(&'a V),
+}
+
+impl<V, E> Copy for DfsObservation<'_, V, E> {}
+impl<V, E> Clone for DfsObservation<'_, V, E> {
+    fn clone(&self) -> Self {
+        *self
+    }
 }
 
 pub fn dfs<G>(graph: &G, root: G::Vertex) -> impl Iterator<Item = DfsEvent<G::Vertex>>
@@ -368,8 +403,20 @@ pub trait DfsExt: OutEdges {
     where
         Self::Vertex: Clone + Eq + Hash,
     {
-        let mut seen = HashSet::new();
-        for event in dfs_with(self, root, |v| seen.mark(v), observe) {
+        self.dfs_with_visitor(root, HashSet::new(), observe)
+    }
+
+    /// Observe a DFS using caller-supplied marks.
+    fn dfs_with_visitor<'g, B>(
+        &'g self,
+        root: Self::Vertex,
+        mut seen: impl Seen<Self::Vertex>,
+        mut visitor: impl for<'a> Visitor<DfsObservation<'a, Self::Vertex, Self::Edge<'g>>, B>,
+    ) -> ControlFlow<B>
+    where
+        Self::Vertex: Clone,
+    {
+        for event in dfs_with(self, root, |v| seen.mark(v), |event| visitor.visit(event)) {
             if let Err(value) = event {
                 return ControlFlow::Break(value);
             }

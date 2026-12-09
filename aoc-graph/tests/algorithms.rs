@@ -7,6 +7,114 @@ use std::{
 
 struct Lists<'a>(&'a [&'a [usize]]);
 
+struct RecordDepths<M>(M);
+
+impl<V: Clone, E, B, M: WriteMap<V, usize>> Visitor<BfsEvent<'_, V, E>, B> for RecordDepths<M> {
+    fn visit(&mut self, event: BfsEvent<'_, V, E>) -> ControlFlow<B> {
+        if let BfsEvent::Visit(visit) = event {
+            self.0.put(visit.vertex.clone(), visit.depth);
+        }
+        ControlFlow::Continue(())
+    }
+}
+
+#[test]
+fn caller_visitors_compose_with_closures_and_dense_output() {
+    let graph = Lists(&[&[1, 2], &[3], &[], &[]]);
+    let mut depths = [None; 4];
+    let mut log = Vec::new();
+    let mut marks = IndexedSeen::new(&graph);
+    let result = graph
+        .bfs_with_seen(0, &mut marks)
+        .depth_limit(Some(1))
+        .run_with_visitor(visitors(
+            RecordDepths(IndexedMap::new(&graph, &mut depths)),
+            visitors(
+                |event: BfsEvent<'_, usize, &usize>| match event {
+                    BfsEvent::Visit(visit) if visit.vertex == 1 => ControlFlow::Break(visit.depth),
+                    _ => ControlFlow::Continue(()),
+                },
+                |event: BfsEvent<'_, usize, &usize>| {
+                    if let BfsEvent::Visit(visit) = event {
+                        log.push(visit.vertex);
+                    }
+                    ControlFlow::Continue(())
+                },
+            ),
+        ));
+    assert_eq!(result, ControlFlow::Break(1));
+    assert_eq!(depths, [Some(0), Some(1), None, None]);
+    assert_eq!(log, [0]);
+}
+
+#[test]
+fn dijkstra_external_map_supports_vertices_without_hash() {
+    #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+    struct Key(u8);
+    let graph = from_edges(|v: &Key| match v.0 {
+        0 => vec![(Key(1), 2), (Key(2), 8)],
+        1 => vec![(Key(2), 2)],
+        _ => vec![],
+    });
+    let mut tentative = std::collections::BTreeMap::new();
+    let outcome = graph
+        .dijkstra_with(Key(0), |&cost| cost, &mut tentative)
+        .run_with_visitor(|event: DijkstraEvent<'_, Key, u64>| match event {
+            DijkstraEvent::Settle(visit) if visit.vertex.0 == 1 => {
+                ControlFlow::Break(visit.distance)
+            }
+            _ => ControlFlow::Continue(()),
+        });
+    assert_eq!(outcome, Ok(ControlFlow::Break(2)));
+    assert_eq!(tentative.get(&Key(2)), Some(&8));
+}
+
+#[test]
+fn dag_accepts_reusable_dense_memo() {
+    let graph = Lists(&[&[1, 1], &[]]);
+    let mut slots = vec![None, Some(3)];
+    let mut memo = IndexedMap::new(&graph, &mut slots);
+    assert_eq!(
+        graph.count_dag_paths(0, &mut memo, |&v| {
+            assert_eq!(v, 0, "the preseeded child bypasses the seed");
+            None
+        }),
+        Ok(6)
+    );
+    memo.clear();
+    assert_eq!(
+        graph.count_dag_paths(0, &mut memo, |&v| (v == 1).then_some(1)),
+        Ok(2)
+    );
+    assert_eq!(slots, [Some(2), Some(1)]);
+}
+
+#[test]
+fn dfs_external_marks_survive_an_observer_break() {
+    let graph = Lists(&[&[1, 2], &[3], &[], &[]]);
+    let mut marks = IndexedSeen::new(&graph);
+    let mut examined = Vec::new();
+    let result = graph.dfs_with_visitor(
+        0,
+        &mut marks,
+        visitors(
+            |event: DfsObservation<'_, usize, &usize>| {
+                if let DfsObservation::ExamineEdge { from, to, .. } = event {
+                    examined.push((*from, *to));
+                }
+                ControlFlow::Continue(())
+            },
+            |event: DfsObservation<'_, usize, &usize>| match event {
+                DfsObservation::Discover(&1) => ControlFlow::Break(1),
+                _ => ControlFlow::Continue(()),
+            },
+        ),
+    );
+    assert_eq!(result, ControlFlow::Break(1));
+    assert_eq!(examined, [(0, 1)]);
+    assert_eq!(marks.marked_indices().collect::<Vec<_>>(), [0, 1]);
+}
+
 impl Graph for Lists<'_> {
     type Vertex = usize;
 }

@@ -1,4 +1,4 @@
-use crate::{Graph, OutEdges, Undirected, VertexIndex, Vertices};
+use crate::{Graph, OutEdges, ReadMap, Undirected, VertexIndex, Vertices, WriteMap};
 use std::{
     cmp::Reverse,
     collections::{BinaryHeap, HashMap, HashSet},
@@ -148,7 +148,7 @@ pub enum DagError<V, E> {
 pub fn dag_fold<'g, G, T, E>(
     graph: &'g G,
     root: G::Vertex,
-    memo: &mut HashMap<G::Vertex, T>,
+    memo: &mut (impl ReadMap<G::Vertex, T> + WriteMap<G::Vertex, T> + ?Sized),
     mut seed: impl FnMut(&G::Vertex) -> Result<Option<T>, E>,
     mut reduce: impl FnMut(&G::Vertex, Vec<(G::Edge<'g>, T)>) -> Result<T, E>,
 ) -> Result<T, DagError<G::Vertex, E>>
@@ -169,7 +169,7 @@ where
                 return Err(DagError::Cycle(vertex));
             } else if let Some(value) = seed(&vertex).map_err(DagError::Evaluate)? {
                 active.remove(&vertex);
-                memo.insert(vertex, value.clone());
+                memo.put(vertex, value.clone());
                 Some(value)
             } else {
                 let edges = graph.out_edges(&vertex);
@@ -189,7 +189,7 @@ where
         } else {
             let value = reduce(vertex, std::mem::take(children)).map_err(DagError::Evaluate)?;
             active.remove(vertex);
-            memo.insert(vertex.clone(), value.clone());
+            memo.put(vertex.clone(), value.clone());
             stack.pop();
             result = Some(value);
         }
@@ -211,7 +211,7 @@ pub trait DagExt: OutEdges {
     fn dag_fold<'g, T: Clone, E>(
         &'g self,
         root: Self::Vertex,
-        memo: &mut HashMap<Self::Vertex, T>,
+        memo: &mut (impl ReadMap<Self::Vertex, T> + WriteMap<Self::Vertex, T> + ?Sized),
         seed: impl FnMut(&Self::Vertex) -> Result<Option<T>, E>,
         reduce: impl FnMut(&Self::Vertex, Vec<(Self::Edge<'g>, T)>) -> Result<T, E>,
     ) -> Result<T, DagError<Self::Vertex, E>>
@@ -230,7 +230,7 @@ pub trait PathCountExt: OutEdges {
     fn count_dag_paths(
         &self,
         root: Self::Vertex,
-        memo: &mut HashMap<Self::Vertex, usize>,
+        memo: &mut (impl ReadMap<Self::Vertex, usize> + WriteMap<Self::Vertex, usize> + ?Sized),
         mut terminal: impl FnMut(&Self::Vertex) -> Option<usize>,
     ) -> Result<usize, DagError<Self::Vertex, CountOverflow>>
     where

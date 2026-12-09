@@ -91,6 +91,7 @@ impl<T> Grid<T> {
         self.cells.get_mut(c.y).and_then(|row| row.get_mut(c.x))
     }
 
+    /// Get the inclusive extent of this grid.
     pub fn extent(&self) -> Rectangle {
         self.extent
     }

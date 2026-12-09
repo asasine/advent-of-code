@@ -1,3 +1,5 @@
+use itertools::iproduct;
+
 use super::Coordinate;
 
 /// A rectangle defined by two coordinates.
@@ -74,6 +76,13 @@ impl Rectangle {
             self.bottom_left(),
         ]
     }
+
+    /// Returns an iterator over the coordinates in this rectangle.
+    pub fn grid_iter(&self) -> impl Iterator<Item = Coordinate> {
+        let xs = self.a.x..=self.b.x;
+        let ys = self.a.y..=self.b.y;
+        iproduct!(xs, ys).map(|(x, y)| Coordinate { x, y })
+    }
 }
 
 #[cfg(test)]
@@ -132,5 +141,24 @@ mod tests {
         assert_eq!(tr, rect.top_right());
         assert_eq!(bl, rect.bottom_left());
         assert_eq!(br, rect.bottom_right());
+    }
+
+    #[test]
+    fn grid_iter() {
+        fn c(x: usize, y: usize) -> Coordinate {
+            Coordinate { x, y }
+        }
+
+        let rect = Rectangle {
+            a: c(1, 2),
+            b: c(3, 4),
+        };
+
+        let actual: Vec<_> = rect.grid_iter().collect();
+        let expected: Vec<_> = (1..=3)
+            .flat_map(|x| (2..=4).map(move |y| Coordinate { x, y }))
+            .collect();
+
+        assert_eq!(expected, actual);
     }
 }

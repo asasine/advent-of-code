@@ -1,0 +1,11 @@
+error: ParseChar requires unit variants
+ --> tests/ui/non_unit.rs:6:9
+  |
+6 |     Path(u8),
+  |         ^^^^
+
+error: ParseChar requires unit variants
+  --> tests/ui/non_unit.rs:12:10
+   |
+12 |     Path { value: u8 },
+   |          ^^^^^^^^^^^^^

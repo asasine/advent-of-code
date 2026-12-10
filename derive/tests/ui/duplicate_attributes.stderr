@@ -1,0 +1,5 @@
+error: expected exactly one #[char('c')] attribute
+ --> tests/ui/duplicate_attributes.rs:6:5
+  |
+6 |     #[char('#')]
+  |     ^^^^^^^^^^^^

@@ -257,6 +257,11 @@ impl Region {
             .filter_map(move |(c, &cell)| (cell == matching).then_some(c))
             .enumerate()
     }
+
+    fn all_in_shelters(&self, c: impl IntoIterator<Item = Coordinate>) -> bool {
+        c.into_iter()
+            .all(|c| matches!(self.0.get(c), Some(Cell::Shelter)))
+    }
 }
 
 struct Regions(Vec<Region>);
@@ -328,6 +333,19 @@ enum Cell {
     Robot,
     #[char('S')]
     Shelter,
+}
+
+fn astar<V, Neighbors>(
+    start: V,
+    mut out_edges: impl FnMut(&V) -> Neighbors,
+    mut h: impl FnMut(&V) -> usize,
+    mut is_goal: impl FnMut(&V) -> bool,
+) -> Option<usize>
+where
+    V: Clone + Eq + Hash,
+    Neighbors: IntoIterator<Item = (V, usize)>,
+{
+    todo!()
 }
 
 #[cfg(test)]

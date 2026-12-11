@@ -8,7 +8,10 @@ use solutions::{
     graph::{Graph, OutEdges, astar},
     grid::{Coordinate, Direction, Grid},
 };
-use std::collections::{HashMap, HashSet, vec_deque::VecDeque};
+use std::{
+    collections::{HashMap, HashSet, vec_deque::VecDeque},
+    rc::Rc,
+};
 use tracing::{debug, instrument};
 
 #[instrument(skip(input), level = "debug")]
@@ -91,7 +94,7 @@ impl Region {
 
         #[derive(Debug, Clone, PartialEq, Eq, Hash)]
         struct Vertex {
-            cells: Vec<Robot>,
+            cells: Rc<[Robot]>,
         }
 
         impl Vertex {
@@ -124,8 +127,22 @@ impl Region {
 
         impl OutEdges for RobotGraph<'_> {
             fn out_edges(&self, source: &Vertex) -> impl IntoIterator<Item = (Vertex, Vertex)> {
-                Direction::ALL.map(|direction| {
-                    let target = source
+                self.adjacent_vertices(source)
+                    .into_iter()
+                    .map(|target| (source.clone(), target))
+            }
+
+            fn source(&self, edge: &(Vertex, Vertex)) -> Vertex {
+                edge.0.clone()
+            }
+
+            fn target(&self, edge: &(Vertex, Vertex)) -> Vertex {
+                edge.1.clone()
+            }
+
+            fn adjacent_vertices(&self, source: &Vertex) -> impl IntoIterator<Item = Vertex> {
+                Direction::ALL.into_iter().map(|direction| {
+                    source
                         .cells
                         .iter()
                         .zip(self.goal)
@@ -146,18 +163,8 @@ impl Region {
                                 manhattan_to_shelter: next.manhattan(goal.1),
                             }
                         })
-                        .collect();
-
-                    (source.clone(), target)
+                        .collect()
                 })
-            }
-
-            fn source(&self, edge: &(Vertex, Vertex)) -> Vertex {
-                edge.0.clone()
-            }
-
-            fn target(&self, edge: &(Vertex, Vertex)) -> Vertex {
-                edge.1.clone()
             }
         }
 

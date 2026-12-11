@@ -1,5 +1,5 @@
 use core::{cmp::Reverse, hash::Hash, ops::ControlFlow};
-use std::collections::{HashMap, binary_heap::BinaryHeap, hash_map::Entry};
+use std::collections::{HashMap, binary_heap::BinaryHeap};
 
 #[doc(hidden)]
 pub mod doc_support;
@@ -17,7 +17,7 @@ use crate::graph::{Graph, OutEdges, Vertices};
 ///
 /// A* is particularly useful for searching implicit graphs. These are graphs that are not completely
 /// known at the beginning of the search. When a vertex is visited, its neighbors are generated with
-/// [`OutEdges::out_edges`]. Vertex state is initialized lazily without invoking
+/// [`OutEdges::adjacent_vertices`]. Vertex state is initialized lazily without invoking
 /// [`Visitor::vertex_initialized`]. The output contains only discovered vertices, with directly
 /// accessible [`VertexProperties`].
 /// Use [`search_all`] to initialize all enumerated vertices before traversal, ensuring
@@ -34,7 +34,7 @@ pub fn search<G, V>(
     visitor: impl Visitor<V>,
 ) -> Output<V>
 where
-    G: Graph<Vertex = V, Edge = (V, V)> + OutEdges,
+    G: Graph<Vertex = V> + OutEdges,
     V: Clone + Eq + Hash,
 {
     let mut searcher = Searcher::new(h, w, visitor);
@@ -71,7 +71,7 @@ pub fn search_all<G, V>(
     visitor: impl Visitor<V>,
 ) -> AllOutput<V>
 where
-    G: Graph<Vertex = V, Edge = (V, V)> + Vertices + OutEdges,
+    G: Graph<Vertex = V> + Vertices + OutEdges,
     V: Clone + Eq + Hash,
 {
     let mut searcher = Searcher::new(h, w, visitor);
@@ -108,7 +108,7 @@ where
 
     fn run_all<G>(&mut self, start: V, graph: G) -> ControlFlow<()>
     where
-        G: Graph<Vertex = V, Edge = (V, V)> + Vertices + OutEdges,
+        G: Graph<Vertex = V> + Vertices + OutEdges,
     {
         for vertex in graph.vertices() {
             self.output
@@ -124,13 +124,13 @@ where
 
     fn run<G>(&mut self, start: V, graph: G) -> ControlFlow<()>
     where
-        G: Graph<Vertex = V, Edge = (V, V)> + OutEdges,
+        G: Graph<Vertex = V> + OutEdges,
     {
         self.discover_start(start)?;
         while let Some(Reverse(QueueEntry { entry: source, .. })) = self.queue.pop() {
             self.visitor.examine_vertex(&source)?;
             for target in graph.adjacent_vertices(&source) {
-                self.examine_edge(&source, &target)?;
+                self.examine_edge(&source, target)?;
             }
 
             self.finish(&source)?;
@@ -151,55 +151,54 @@ where
             }),
         );
 
-        self.enqueue(&start, cost);
+        self.enqueue(start.clone(), cost);
         self.visitor.vertex_discovered(&start)
     }
 
-    fn examine_edge(&mut self, source: &V, target: &V) -> ControlFlow<()> {
-        self.visitor.examine_edge((source, target))?;
+    fn examine_edge(&mut self, source: &V, target: V) -> ControlFlow<()> {
+        self.visitor.examine_edge((source, &target))?;
         let VertexState::Discovered(properties) = &self.output.vertices[source] else {
             unreachable!("An examined source must have been discovered");
         };
 
         let distance = properties
             .distance
-            .checked_add((self.w)((source, target)))
+            .checked_add((self.w)((source, &target)))
             .expect("A* path distance overflow");
 
         self.relax(source, target, distance)
     }
 
-    fn relax(&mut self, source: &V, target: &V, distance: usize) -> ControlFlow<()> {
-        let entry = self.output.vertices.entry(target.clone());
-        let previous_status = match &entry {
-            Entry::Occupied(entry) => match entry.get() {
-                VertexState::Discovered(properties) => {
-                    if distance >= properties.distance {
-                        return self.visitor.edge_not_relaxed((source, target));
-                    }
-
-                    Some(properties.status)
+    fn relax(&mut self, source: &V, target: V, distance: usize) -> ControlFlow<()> {
+        let previous_status = match self.output.vertices.get(&target) {
+            Some(VertexState::Discovered(properties)) => {
+                if distance >= properties.distance {
+                    return self.visitor.edge_not_relaxed((source, &target));
                 }
-                VertexState::Undiscovered => None,
-            },
-            Entry::Vacant(_) => None,
+
+                Some(properties.status)
+            }
+            Some(VertexState::Undiscovered) | None => None,
         };
 
         let cost = distance
-            .checked_add((self.h)(target))
+            .checked_add((self.h)(&target))
             .expect("A* estimated total cost overflow");
 
-        entry.insert_entry(VertexState::Discovered(VertexProperties {
-            predecessor: source.clone(),
-            distance,
-            cost,
-            status: SearchStatus::Pending,
-        }));
+        self.output.vertices.insert(
+            target.clone(),
+            VertexState::Discovered(VertexProperties {
+                predecessor: source.clone(),
+                distance,
+                cost,
+                status: SearchStatus::Pending,
+            }),
+        );
 
-        self.visitor.edge_relaxed((source, target))?;
+        self.visitor.edge_relaxed((source, &target))?;
         match previous_status {
-            None => self.visitor.vertex_discovered(target)?,
-            Some(SearchStatus::Expanded) => self.visitor.target_rediscovered((source, target))?,
+            None => self.visitor.vertex_discovered(&target)?,
+            Some(SearchStatus::Expanded) => self.visitor.target_rediscovered((source, &target))?,
             Some(SearchStatus::Pending) => {}
         }
 
@@ -207,9 +206,9 @@ where
         ControlFlow::Continue(())
     }
 
-    fn enqueue(&mut self, vertex: &V, cost: usize) {
+    fn enqueue(&mut self, vertex: V, cost: usize) {
         self.queue.push(Reverse(QueueEntry {
-            entry: vertex.clone(),
+            entry: vertex,
             priority: cost,
         }));
     }
@@ -484,6 +483,114 @@ mod tests {
         );
 
         (output, expanded)
+    }
+
+    #[test]
+    fn search_uses_lazy_adjacency_without_tuple_edges() {
+        use core::cell::Cell;
+
+        struct LazyGraph<'a>(&'a Cell<usize>);
+
+        impl Graph for LazyGraph<'_> {
+            type Vertex = usize;
+            type Edge = usize;
+        }
+
+        impl OutEdges for LazyGraph<'_> {
+            fn out_edges(&self, _: &usize) -> impl IntoIterator<Item = usize> {
+                (1..=3).map(|_| panic!("Search must use the overridden adjacency iterator"))
+            }
+
+            fn source(&self, edge: &usize) -> usize {
+                edge - 1
+            }
+
+            fn target(&self, edge: &usize) -> usize {
+                *edge
+            }
+
+            fn adjacent_vertices(&self, _: &usize) -> impl IntoIterator<Item = usize> {
+                (1..=3).inspect(|_| {
+                    self.0.set(self.0.get() + 1);
+                })
+            }
+        }
+
+        let generated = Cell::new(0);
+        let mut examined = None;
+        let output = search(
+            0,
+            LazyGraph(&generated),
+            |_| 0,
+            |_| 1,
+            on_examine_edge(|(source, target): (&usize, &usize)| {
+                examined = Some((*source, *target));
+                true
+            }),
+        );
+
+        assert_eq!(generated.get(), 1);
+        assert_eq!(examined, Some((0, 1)));
+        assert_vertices(&output, [(0, 0, 0, 0, SearchStatus::Pending)]);
+    }
+
+    #[test]
+    fn relaxation_clones_only_for_retained_vertex_ownership() {
+        use core::cell::Cell;
+
+        #[derive(Debug)]
+        struct TrackedVertex<'a> {
+            id: usize,
+            clones: &'a Cell<usize>,
+        }
+
+        impl Clone for TrackedVertex<'_> {
+            fn clone(&self) -> Self {
+                self.clones.set(self.clones.get() + 1);
+                Self {
+                    id: self.id,
+                    clones: self.clones,
+                }
+            }
+        }
+
+        impl PartialEq for TrackedVertex<'_> {
+            fn eq(&self, other: &Self) -> bool {
+                self.id == other.id
+            }
+        }
+
+        impl Eq for TrackedVertex<'_> {}
+
+        impl Hash for TrackedVertex<'_> {
+            fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+                self.id.hash(state);
+            }
+        }
+
+        let clones = Cell::new(0);
+        let vertex = |id| TrackedVertex {
+            id,
+            clones: &clones,
+        };
+        let mut searcher = Searcher::new(
+            |_: &TrackedVertex<'_>| 0,
+            |_| 1,
+            |_: Event<'_, TrackedVertex<'_>>| {},
+        );
+        assert!(searcher.discover_start(vertex(0)).is_continue());
+
+        clones.set(0);
+        assert!(searcher.examine_edge(&vertex(0), vertex(0)).is_continue());
+        assert_eq!(clones.get(), 0, "Rejected targets must not be cloned");
+
+        assert!(searcher.examine_edge(&vertex(0), vertex(1)).is_continue());
+        assert_eq!(
+            clones.get(),
+            2,
+            "Discovery needs only a predecessor clone and a target shared by the map and queue"
+        );
+        assert_eq!(reached(&searcher.output, &vertex(1)).distance, 1);
     }
 
     #[test]

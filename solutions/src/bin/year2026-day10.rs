@@ -8,7 +8,7 @@ use solutions::{
     graph::{Graph, OutEdges, astar, bfs},
     grid::{Coordinate, Direction, Grid},
 };
-use std::rc::Rc;
+use std::{collections::HashMap, rc::Rc};
 use tracing::{debug, instrument};
 
 #[instrument(skip(input), level = "debug")]
@@ -31,6 +31,44 @@ fn main() {
 
 struct Region(Grid<Cell>);
 
+struct MazeGraph<'a> {
+    grid: &'a Grid<Cell>,
+    allow_robots: bool,
+}
+
+impl Graph for MazeGraph<'_> {
+    type Vertex = Coordinate;
+    type Edge = (Coordinate, Coordinate);
+}
+
+impl OutEdges for MazeGraph<'_> {
+    fn out_edges(&self, source: &Coordinate) -> impl IntoIterator<Item = (Coordinate, Coordinate)> {
+        self.adjacent_vertices(source)
+            .into_iter()
+            .map(|target| (*source, target))
+    }
+
+    fn source(&self, edge: &(Coordinate, Coordinate)) -> Coordinate {
+        edge.0
+    }
+
+    fn target(&self, edge: &(Coordinate, Coordinate)) -> Coordinate {
+        edge.1
+    }
+
+    fn adjacent_vertices(&self, source: &Coordinate) -> impl IntoIterator<Item = Coordinate> {
+        source
+            .von_neumann()
+            .into_iter()
+            .flatten()
+            .filter(|&target| match self.grid.get(target) {
+                Some(Cell::Path | Cell::Shelter) => true,
+                Some(Cell::Robot) => self.allow_robots,
+                _ => false,
+            })
+    }
+}
+
 impl Region {
     /// The minimum number of instructions for all [`Cell::Robot`] to move to a [`Cell::Shelter`].
     fn find_minimum_instructions(&self) -> usize {
@@ -43,49 +81,13 @@ impl Region {
     }
 
     fn find_minimum_instructions_for(&self, source: Coordinate) -> usize {
-        struct RobotGraph<'a>(&'a Grid<Cell>);
-
-        impl Graph for RobotGraph<'_> {
-            type Vertex = Coordinate;
-            type Edge = (Coordinate, Coordinate);
-        }
-
-        impl OutEdges for RobotGraph<'_> {
-            fn out_edges(
-                &self,
-                source: &Coordinate,
-            ) -> impl IntoIterator<Item = (Coordinate, Coordinate)> {
-                self.adjacent_vertices(source)
-                    .into_iter()
-                    .map(|target| (*source, target))
-            }
-
-            fn source(&self, edge: &(Coordinate, Coordinate)) -> Coordinate {
-                edge.0
-            }
-
-            fn target(&self, edge: &(Coordinate, Coordinate)) -> Coordinate {
-                edge.1
-            }
-
-            fn adjacent_vertices(
-                &self,
-                source: &Coordinate,
-            ) -> impl IntoIterator<Item = Coordinate> {
-                source
-                    .von_neumann()
-                    .into_iter()
-                    .flatten()
-                    .filter(|&target| {
-                        matches!(self.0.get(target), Some(Cell::Path | Cell::Shelter))
-                    })
-            }
-        }
-
         let mut shelter = None;
         let output = bfs::search(
             source,
-            RobotGraph(&self.0),
+            MazeGraph {
+                grid: &self.0,
+                allow_robots: false,
+            },
             bfs::on_vertex_discovered(|&vertex| {
                 if matches!(self.0.get(vertex), Some(Cell::Shelter)) {
                     shelter = Some(vertex);
@@ -100,13 +102,29 @@ impl Region {
         output.vertices[&shelter].distance
     }
 
+    /// Shortest maze distances to a shelter, ignoring synchronized movement.
+    fn distances_to_shelter(&self, shelter: Coordinate) -> HashMap<Coordinate, usize> {
+        bfs::search(
+            shelter,
+            MazeGraph {
+                grid: &self.0,
+                allow_robots: true,
+            },
+            (),
+        )
+        .vertices
+        .into_iter()
+        .map(|(coordinate, properties)| (coordinate, properties.distance))
+        .collect()
+    }
+
     fn find_group_minimum_instructions(&self) -> usize {
         // graph over vertices of all robot positions (tuple), with up to four edges (movement directions)
         #[derive(Debug, Clone, Copy)]
         struct Robot {
             id: usize,
             coordinate: Coordinate,
-            manhattan_to_shelter: usize,
+            distance_to_shelter: usize,
         }
 
         impl PartialEq for Robot {
@@ -133,7 +151,7 @@ impl Region {
             fn h(&self) -> usize {
                 self.cells
                     .iter()
-                    .map(|r| r.manhattan_to_shelter)
+                    .map(|r| r.distance_to_shelter)
                     .max()
                     .unwrap_or(0)
             }
@@ -149,7 +167,7 @@ impl Region {
 
         struct RobotGraph<'a> {
             grid: &'a Grid<Cell>,
-            goal: &'a [(usize, Coordinate)],
+            distances: &'a [HashMap<Coordinate, usize>],
         }
 
         impl Graph for RobotGraph<'_> {
@@ -177,8 +195,7 @@ impl Region {
                     source
                         .cells
                         .iter()
-                        .zip(self.goal)
-                        .map(|(r, goal)| {
+                        .map(|r| {
                             let next = r.coordinate.try_move(direction);
                             let next = if let Some(next) = next
                                 && let Some(&Cell::Path | &Cell::Shelter | &Cell::Robot) =
@@ -192,7 +209,7 @@ impl Region {
                             Robot {
                                 id: r.id,
                                 coordinate: next,
-                                manhattan_to_shelter: next.manhattan(goal.1),
+                                distance_to_shelter: self.distances[r.id][&next],
                             }
                         })
                         .collect()
@@ -209,14 +226,17 @@ impl Region {
                 .all(|cell| matches!(cell, Some(&Cell::Shelter)))
         }
 
-        let goal: Vec<(usize, Coordinate)> = self.find_shelters().collect();
+        // Each robot and its row-order-paired shelter occupy an isolated maze.
+        let distances: Vec<_> = self
+            .find_shelters()
+            .map(|(_, shelter)| self.distances_to_shelter(shelter))
+            .collect();
         let source: Vertex = self
             .find_robots()
-            .zip(goal.iter())
-            .map(|((id, coordinate), goal)| Robot {
+            .map(|(id, coordinate)| Robot {
                 id,
                 coordinate,
-                manhattan_to_shelter: coordinate.manhattan(goal.1),
+                distance_to_shelter: *distances[id].get(&coordinate).expect("No path"),
             })
             .collect();
 
@@ -225,7 +245,7 @@ impl Region {
             source,
             RobotGraph {
                 grid: &self.0,
-                goal: &goal,
+                distances: &distances,
             },
             Vertex::h,
             |_| 1,
@@ -371,6 +391,29 @@ mod tests {
         let region: Region = "########\n#@S#@.S#\n########".parse().unwrap();
 
         assert_eq!(region.find_group_minimum_instructions(), 2);
+    }
+
+    #[test]
+    fn shelter_distances_follow_maze_and_exclude_disconnected_cells() {
+        let region: Region = "#########\n#@#..S#.#\n#.....#.#\n#########"
+            .parse()
+            .unwrap();
+        let shelter = Coordinate { x: 5, y: 1 };
+        let distances = region.distances_to_shelter(shelter);
+
+        assert_eq!(distances[&shelter], 0);
+        assert_eq!(distances[&Coordinate { x: 1, y: 1 }], 6);
+        assert!(!distances.contains_key(&Coordinate { x: 7, y: 1 }));
+        assert_eq!(region.find_group_minimum_instructions(), 6);
+    }
+
+    #[test]
+    fn shelter_distances_can_pass_through_robot_cells() {
+        let region: Region = "#######\n#@@..S#\n#######".parse().unwrap();
+        let distances = region.distances_to_shelter(Coordinate { x: 5, y: 1 });
+
+        assert_eq!(distances[&Coordinate { x: 1, y: 1 }], 4);
+        assert_eq!(distances[&Coordinate { x: 2, y: 1 }], 3);
     }
 
     #[test]

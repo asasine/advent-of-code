@@ -23,7 +23,7 @@ impl<T> Four<T> {
         [self.up, self.right, self.down, self.left]
     }
 
-    /// Return a new [`FourNeighbors`] with each item mapped to a new item according to `f`.
+    /// Return a new [`Four`] with each item mapped to a new item according to `f`.
     pub fn map<F, U>(self, f: F) -> Four<U>
     where
         F: FnMut(T) -> U,

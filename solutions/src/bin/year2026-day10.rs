@@ -2,10 +2,13 @@
 //!
 //! https://adventofcode.com/2026/day/10
 
-use core::{cmp::Reverse, fmt::Display, hash::Hash, str::FromStr};
+use core::{fmt::Display, hash::Hash, str::FromStr};
 use derive::ParseChar;
-use solutions::grid::{Coordinate, Direction, Grid};
-use std::collections::{HashMap, HashSet, binary_heap::BinaryHeap, vec_deque::VecDeque};
+use solutions::{
+    graph::{Graph, OutEdges, astar},
+    grid::{Coordinate, Direction, Grid},
+};
+use std::collections::{HashMap, HashSet, vec_deque::VecDeque};
 use tracing::{debug, instrument};
 
 #[instrument(skip(input), level = "debug")]
@@ -68,7 +71,6 @@ impl Region {
         struct Robot {
             id: usize,
             coordinate: Coordinate,
-            instructions_since_start: usize,
             manhattan_to_shelter: usize,
         }
 
@@ -110,55 +112,53 @@ impl Region {
             }
         }
 
-        #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-        struct Edge {
-            source: Vertex,
-            direction: Direction,
-            target: Vertex,
+        struct RobotGraph<'a> {
+            grid: &'a Grid<Cell>,
+            goal: &'a [(usize, Coordinate)],
         }
 
-        fn out_edges(
-            grid: &Grid<Cell>,
-            source: &Vertex,
-            goal: &Vec<(usize, Coordinate)>,
-        ) -> impl IntoIterator<Item = Edge> {
-            let edges = Direction::ALL.map(|direction| {
-                // calculate the next robot state from the source
-                let target = source
-                    .cells
-                    .iter()
-                    .zip(goal)
-                    .map(|(r, goal)| {
-                        let next = r.coordinate.try_move(direction);
-                        let next = if let Some(next) = next
-                            && let Some(&Cell::Path | &Cell::Shelter | &Cell::Robot) =
-                                grid.get(next)
-                        {
-                            // next is a valid direction for this robot
-                            next
-                        } else {
-                            r.coordinate
-                        };
+        impl Graph for RobotGraph<'_> {
+            type Vertex = Vertex;
+            type Edge = (Vertex, Vertex);
+        }
 
-                        let manhattan_to_shelter = next.manhattan(goal.1);
+        impl OutEdges for RobotGraph<'_> {
+            fn out_edges(&self, source: &Vertex) -> impl IntoIterator<Item = (Vertex, Vertex)> {
+                Direction::ALL.map(|direction| {
+                    let target = source
+                        .cells
+                        .iter()
+                        .zip(self.goal)
+                        .map(|(r, goal)| {
+                            let next = r.coordinate.try_move(direction);
+                            let next = if let Some(next) = next
+                                && let Some(&Cell::Path | &Cell::Shelter | &Cell::Robot) =
+                                    self.grid.get(next)
+                            {
+                                next
+                            } else {
+                                r.coordinate
+                            };
 
-                        Robot {
-                            id: r.id,
-                            coordinate: next,
-                            instructions_since_start: r.instructions_since_start + 1,
-                            manhattan_to_shelter,
-                        }
-                    })
-                    .collect();
+                            Robot {
+                                id: r.id,
+                                coordinate: next,
+                                manhattan_to_shelter: next.manhattan(goal.1),
+                            }
+                        })
+                        .collect();
 
-                Edge {
-                    source: source.clone(),
-                    direction,
-                    target,
-                }
-            });
+                    (source.clone(), target)
+                })
+            }
 
-            edges.into_iter()
+            fn source(&self, edge: &(Vertex, Vertex)) -> Vertex {
+                edge.0.clone()
+            }
+
+            fn target(&self, edge: &(Vertex, Vertex)) -> Vertex {
+                edge.1.clone()
+            }
         }
 
         /// Whether `vertex` is the goal and the search can stop early.
@@ -170,32 +170,6 @@ impl Region {
                 .all(|cell| matches!(cell, Some(&Cell::Shelter)))
         }
 
-        struct QueueEntry {
-            /// Cost so far + estimated remaining cost
-            priority: usize,
-            weight: usize,
-            vertex: Vertex,
-        }
-
-        impl PartialEq for QueueEntry {
-            fn eq(&self, other: &Self) -> bool {
-                self.priority == other.priority
-            }
-        }
-
-        impl Eq for QueueEntry {}
-        impl Ord for QueueEntry {
-            fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-                self.priority.cmp(&other.priority)
-            }
-        }
-
-        impl PartialOrd for QueueEntry {
-            fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-                Some(self.cmp(other))
-            }
-        }
-
         let goal: Vec<(usize, Coordinate)> = self.find_shelters().collect();
         let source: Vertex = self
             .find_robots()
@@ -203,43 +177,31 @@ impl Region {
             .map(|((id, coordinate), goal)| Robot {
                 id,
                 coordinate,
-                instructions_since_start: 0,
                 manhattan_to_shelter: coordinate.manhattan(goal.1),
             })
             .collect();
 
-        let mut queue = BinaryHeap::from([Reverse(QueueEntry {
-            priority: source.h(),
-            weight: 0,
-            vertex: source.clone(),
-        })]);
-
-        let mut dist = HashMap::from([(source.clone(), 0)]);
-        while let Some(Reverse(source)) = queue.pop() {
-            if source.weight > dist[&source.vertex] {
-                continue;
-            }
-
-            if is_goal(&self.0, &source.vertex) {
-                return dist[&source.vertex];
-            }
-
-            for edge in out_edges(&self.0, &source.vertex, &goal) {
-                let best = dist.get(&edge.target).copied().unwrap_or(usize::MAX);
-                let weight = dist[&edge.source] + 1;
-                if weight < best {
-                    // relax edge
-                    dist.insert(edge.target.clone(), weight);
-                    queue.push(Reverse(QueueEntry {
-                        priority: weight + edge.target.h(),
-                        weight,
-                        vertex: edge.target,
-                    }));
+        let mut goal_vertex = None;
+        let output = astar::search(
+            source,
+            RobotGraph {
+                grid: &self.0,
+                goal: &goal,
+            },
+            Vertex::h,
+            |_| 1,
+            astar::on_examine_vertex(|vertex: &Vertex| {
+                if is_goal(&self.0, vertex) {
+                    goal_vertex = Some(vertex.clone());
+                    true
+                } else {
+                    false
                 }
-            }
-        }
+            }),
+        );
 
-        panic!("No path")
+        let goal_vertex = goal_vertex.expect("No path");
+        output.vertices[&goal_vertex].distance
     }
 
     /// Find all robots, with an identifier for their sort order.
@@ -340,6 +302,28 @@ mod tests {
     fn part1_example() {
         let input = include_str!("../../data/examples/2026/10/1.txt");
         assert_eq!(48384, part1(input));
+    }
+
+    #[test]
+    fn group_minimum_instructions_follows_shortest_path() {
+        let region: Region = "######\n#@..S#\n######".parse().unwrap();
+
+        assert_eq!(region.find_group_minimum_instructions(), 3);
+    }
+
+    #[test]
+    fn group_minimum_instructions_allows_blocked_robots_to_wait() {
+        let region: Region = "########\n#@S#@.S#\n########".parse().unwrap();
+
+        assert_eq!(region.find_group_minimum_instructions(), 2);
+    }
+
+    #[test]
+    #[should_panic(expected = "No path")]
+    fn group_minimum_instructions_rejects_unreachable_shelter() {
+        let region: Region = "#####\n#@#S#\n#####".parse().unwrap();
+
+        region.find_group_minimum_instructions();
     }
 
     #[test]

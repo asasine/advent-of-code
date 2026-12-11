@@ -1,5 +1,5 @@
 use core::{cmp::Reverse, hash::Hash, ops::ControlFlow};
-use std::collections::{HashMap, binary_heap::BinaryHeap};
+use std::collections::{HashMap, binary_heap::BinaryHeap, hash_map::Entry};
 
 #[doc(hidden)]
 pub mod doc_support;
@@ -17,12 +17,15 @@ use crate::graph::{Graph, OutEdges, Vertices};
 ///
 /// A* is particularly useful for searching implicit graphs. These are graphs that are not completely
 /// known at the beginning of the search. When a vertex is visited, its neighbors are generated with
-/// [`OutEdges::out_edges`]. To search such a graph, return [`empty()`](core::iter::empty) from the
-/// [`Vertices::vertices`] method.
+/// [`OutEdges::out_edges`]. Vertex state is initialized lazily without invoking
+/// [`Visitor::vertex_initialized`]. The output contains only discovered vertices, with directly
+/// accessible [`VertexProperties`].
+/// Use [`search_all`] to initialize all enumerated vertices before traversal, ensuring
+/// all vertices are encountered.
 ///
-/// Any visitor callback can return [`ControlFlow::Break`] to stop immediately and return the
-/// partial output. Updates preceding that callback are preserved; initialization may be incomplete
-/// and vertices may remain gray. No further callbacks are invoked.
+/// Any visitor callback can stop the search immediately and return the
+/// partial output. Updates preceding that callback are preserved and vertices may remain open.
+/// No further callbacks are invoked. An infinite graph may require visitor-based termination.
 pub fn search<G, V>(
     start: V,
     graph: G,
@@ -31,27 +34,53 @@ pub fn search<G, V>(
     visitor: impl Visitor<V>,
 ) -> Output<V>
 where
+    G: Graph<Vertex = V, Edge = (V, V)> + OutEdges,
+    V: Clone + Eq + Hash,
+{
+    let mut searcher = Searcher::new(h, w, visitor);
+    let _ = searcher.run(start, graph);
+    Output {
+        vertices: searcher
+            .output
+            .vertices
+            .into_iter()
+            .map(|(vertex, state)| {
+                let VertexState::Discovered(properties) = state else {
+                    unreachable!("search must not contain undiscovered vertices");
+                };
+
+                (vertex, properties)
+            })
+            .collect(),
+    }
+}
+
+/// Runs A* after initializing every vertex returned by [`Vertices::vertices`].
+///
+/// Unlike [`search`], this invokes [`Visitor::vertex_initialized`] during enumeration and includes
+/// undiscovered enumerated vertices in the output as [`VertexState::Undiscovered`].
+/// Both functions share the same traversal and lazily initialize newly encountered vertices.
+///
+/// Any visitor callback can stop the search immediately. In particular, stopping during
+/// initialization returns partially initialized output without starting traversal.
+pub fn search_all<G, V>(
+    start: V,
+    graph: G,
+    h: impl FnMut(&V) -> usize,
+    w: impl FnMut((&V, &V)) -> usize,
+    visitor: impl Visitor<V>,
+) -> AllOutput<V>
+where
     G: Graph<Vertex = V, Edge = (V, V)> + Vertices + OutEdges,
     V: Clone + Eq + Hash,
 {
-    let mut searcher = Searcher {
-        output: Output {
-            predecessors: HashMap::new(),
-            costs: HashMap::new(),
-            distances: HashMap::new(),
-            colors: HashMap::new(),
-        },
-        queue: BinaryHeap::new(),
-        h,
-        w,
-        visitor,
-    };
-    let _ = searcher.run(start, graph);
+    let mut searcher = Searcher::new(h, w, visitor);
+    let _ = searcher.run_all(start, graph);
     searcher.output
 }
 
 struct Searcher<V, H, W, Vis> {
-    output: Output<V>,
+    output: AllOutput<V>,
     queue: BinaryHeap<Reverse<QueueEntry<V, usize>>>,
     h: H,
     w: W,
@@ -65,105 +94,181 @@ where
     W: FnMut((&V, &V)) -> usize,
     Vis: Visitor<V>,
 {
-    fn run<G>(&mut self, start: V, graph: G) -> ControlFlow<()>
+    fn new(h: H, w: W, visitor: Vis) -> Self {
+        Self {
+            output: Output {
+                vertices: HashMap::new(),
+            },
+            queue: BinaryHeap::new(),
+            h,
+            w,
+            visitor,
+        }
+    }
+
+    fn run_all<G>(&mut self, start: V, graph: G) -> ControlFlow<()>
     where
         G: Graph<Vertex = V, Edge = (V, V)> + Vertices + OutEdges,
     {
         for vertex in graph.vertices() {
-            self.initialize(vertex)?;
+            self.output
+                .vertices
+                .entry(vertex.clone())
+                .or_insert(VertexState::Undiscovered);
+
+            self.visitor.vertex_initialized(&vertex)?;
         }
 
+        self.run(start, graph)
+    }
+
+    fn run<G>(&mut self, start: V, graph: G) -> ControlFlow<()>
+    where
+        G: Graph<Vertex = V, Edge = (V, V)> + OutEdges,
+    {
         self.discover_start(start)?;
         while let Some(Reverse(QueueEntry { entry: source, .. })) = self.queue.pop() {
             self.visitor.examine_vertex(&source)?;
-            for (_, target) in graph.out_edges(&source) {
+            for target in graph.adjacent_vertices(&source) {
                 self.examine_edge(&source, &target)?;
             }
 
             self.finish(&source)?;
         }
+
         ControlFlow::Continue(())
     }
 
-    fn initialize(&mut self, vertex: V) -> ControlFlow<()> {
-        self.output.distances.insert(vertex.clone(), usize::MAX);
-        self.output.costs.insert(vertex.clone(), usize::MAX);
-        self.output.colors.insert(vertex.clone(), Color::White);
-        self.output
-            .predecessors
-            .insert(vertex.clone(), vertex.clone());
-        self.visitor.vertex_initialized(&vertex)
-    }
-
     fn discover_start(&mut self, start: V) -> ControlFlow<()> {
-        self.output.colors.insert(start.clone(), Color::Gray);
-        self.output.distances.insert(start.clone(), 0);
-        self.output.costs.insert(start.clone(), (self.h)(&start));
-        self.enqueue(&start);
+        let cost = (self.h)(&start);
+        self.output.vertices.insert(
+            start.clone(),
+            VertexState::Discovered(VertexProperties {
+                predecessor: start.clone(),
+                distance: 0,
+                cost,
+                status: SearchStatus::Pending,
+            }),
+        );
+
+        self.enqueue(&start, cost);
         self.visitor.vertex_discovered(&start)
     }
 
     fn examine_edge(&mut self, source: &V, target: &V) -> ControlFlow<()> {
         self.visitor.examine_edge((source, target))?;
-        let distance = (self.w)((source, target)) + self.output.distances[source];
-        if distance < self.output.distances[target] {
-            self.relax(source, target, distance)
-        } else {
-            self.visitor.edge_not_relaxed((source, target))
-        }
+        let VertexState::Discovered(properties) = &self.output.vertices[source] else {
+            unreachable!("An examined source must have been discovered");
+        };
+
+        let distance = properties
+            .distance
+            .checked_add((self.w)((source, target)))
+            .expect("A* path distance overflow");
+
+        self.relax(source, target, distance)
     }
 
     fn relax(&mut self, source: &V, target: &V, distance: usize) -> ControlFlow<()> {
-        self.output.distances.insert(target.clone(), distance);
-        self.output
-            .costs
-            .insert(target.clone(), distance + (self.h)(target));
+        let entry = self.output.vertices.entry(target.clone());
+        let previous_status = match &entry {
+            Entry::Occupied(entry) => match entry.get() {
+                VertexState::Discovered(properties) => {
+                    if distance >= properties.distance {
+                        return self.visitor.edge_not_relaxed((source, target));
+                    }
 
-        self.output
-            .predecessors
-            .insert(target.clone(), source.clone());
+                    Some(properties.status)
+                }
+                VertexState::Undiscovered => None,
+            },
+            Entry::Vacant(_) => None,
+        };
 
-        let prev_color = self
-            .output
-            .colors
-            .insert(target.clone(), Color::Gray)
-            .unwrap();
+        let cost = distance
+            .checked_add((self.h)(target))
+            .expect("A* estimated total cost overflow");
+
+        entry.insert_entry(VertexState::Discovered(VertexProperties {
+            predecessor: source.clone(),
+            distance,
+            cost,
+            status: SearchStatus::Pending,
+        }));
 
         self.visitor.edge_relaxed((source, target))?;
-        match prev_color {
-            Color::White => self.visitor.vertex_discovered(target)?,
-            Color::Black => self.visitor.target_rediscovered((source, target))?,
-            Color::Gray => {}
+        match previous_status {
+            None => self.visitor.vertex_discovered(target)?,
+            Some(SearchStatus::Expanded) => self.visitor.target_rediscovered((source, target))?,
+            Some(SearchStatus::Pending) => {}
         }
 
-        self.enqueue(target);
+        self.enqueue(target, cost);
         ControlFlow::Continue(())
     }
 
-    fn enqueue(&mut self, vertex: &V) {
+    fn enqueue(&mut self, vertex: &V, cost: usize) {
         self.queue.push(Reverse(QueueEntry {
             entry: vertex.clone(),
-            priority: self.output.costs[vertex],
+            priority: cost,
         }));
     }
 
     fn finish(&mut self, vertex: &V) -> ControlFlow<()> {
-        self.output.colors.insert(vertex.clone(), Color::Black);
+        let Some(VertexState::Discovered(properties)) = self.output.vertices.get_mut(vertex) else {
+            unreachable!("A finished vertex must have been discovered");
+        };
+
+        properties.status = SearchStatus::Expanded;
         self.visitor.vertex_finished(vertex)
     }
 }
 
-pub struct Output<V> {
-    pub predecessors: HashMap<V, V>,
-    pub costs: HashMap<V, usize>,
-    pub distances: HashMap<V, usize>,
-    pub colors: HashMap<V, Color>,
+/// The complete or partial vertex properties produced by [`search`].
+///
+/// The default value type exposes discovered vertex properties directly. [`AllOutput`] uses
+/// [`VertexState`] instead to also represent enumerated, undiscovered vertices.
+///
+/// ```
+/// # use solutions::graph::astar::doc_support::{get_graph, h, w};
+/// use solutions::graph::astar::{search, Event, Output, VertexProperties};
+///
+/// let output: Output<char> = search('A', get_graph(), h, w, |_: Event<'_, char>| {});
+/// let start: &VertexProperties<char> = &output.vertices[&'A'];
+/// assert_eq!(start.distance, 0);
+/// ```
+pub struct Output<V, P = VertexProperties<V>> {
+    pub vertices: HashMap<V, P>,
 }
 
-pub enum Color {
-    White,
-    Gray,
-    Black,
+/// The output of [`search_all`], including enumerated vertices that may remain undiscovered.
+pub type AllOutput<V> = Output<V, VertexState<V>>;
+
+/// Whether a vertex has a known path from the start.
+#[derive(Debug, PartialEq, Eq)]
+pub enum VertexState<V> {
+    /// Enumerated by [`search_all`], but no path from the start is known yet.
+    Undiscovered,
+
+    /// A path has been found.
+    Discovered(VertexProperties<V>),
+}
+
+/// Search properties for a vertex with a known path from the start.
+#[derive(Debug, PartialEq, Eq)]
+pub struct VertexProperties<V> {
+    pub predecessor: V,
+    pub distance: usize,
+    pub cost: usize,
+    pub status: SearchStatus,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SearchStatus {
+    /// Discovered, but expansion has not finished.
+    Pending,
+    /// Expansion has finished; a better path may reopen the vertex.
+    Expanded,
 }
 
 struct QueueEntry<V, P> {
@@ -200,6 +305,80 @@ impl<V, P: Hash> Hash for QueueEntry<V, P> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn assert_vertices<V: Eq + Hash + core::fmt::Debug, const N: usize>(
+        output: &Output<V>,
+        expected: [(V, V, usize, usize, SearchStatus); N],
+    ) {
+        let expected = expected
+            .into_iter()
+            .map(|(vertex, predecessor, distance, cost, status)| {
+                (
+                    vertex,
+                    VertexProperties {
+                        predecessor,
+                        distance,
+                        cost,
+                        status,
+                    },
+                )
+            })
+            .collect::<HashMap<_, _>>();
+        assert_eq!(output.vertices, expected);
+    }
+
+    fn assert_all_vertices<V: Eq + Hash + core::fmt::Debug, const N: usize>(
+        output: &AllOutput<V>,
+        expected: [(V, V, usize, usize, SearchStatus); N],
+    ) {
+        let expected = expected
+            .into_iter()
+            .map(|(vertex, predecessor, distance, cost, status)| {
+                (
+                    vertex,
+                    VertexState::Discovered(VertexProperties {
+                        predecessor,
+                        distance,
+                        cost,
+                        status,
+                    }),
+                )
+            })
+            .collect::<HashMap<_, _>>();
+        assert_eq!(output.vertices, expected);
+    }
+
+    fn reached<'a, V: Eq + Hash>(output: &'a AllOutput<V>, vertex: &V) -> &'a VertexProperties<V> {
+        match &output.vertices[vertex] {
+            VertexState::Discovered(properties) => properties,
+            VertexState::Undiscovered => panic!("Expected a known path"),
+        }
+    }
+
+    struct ImplicitGraph<F>(F);
+
+    impl<F> Graph for ImplicitGraph<F> {
+        type Vertex = usize;
+        type Edge = (usize, usize);
+    }
+
+    impl<F, E> OutEdges for ImplicitGraph<F>
+    where
+        F: Fn(&usize) -> E,
+        E: IntoIterator<Item = (usize, usize)>,
+    {
+        fn out_edges(&self, vertex: &usize) -> impl IntoIterator<Item = (usize, usize)> {
+            (self.0)(vertex)
+        }
+
+        fn source(&self, edge: &(usize, usize)) -> usize {
+            edge.0
+        }
+
+        fn target(&self, edge: &(usize, usize)) -> usize {
+            edge.1
+        }
+    }
 
     struct TestGraph<'a, F> {
         vertices: &'a [char],
@@ -270,16 +449,16 @@ mod tests {
         }
     }
 
-    /// Run [`search`] on a test graph defined by the vertices, edges, and heuristic function.
+    /// Run [`search_all`] on a test graph defined by the vertices, edges, and heuristic function.
     ///
     /// Returns the search [`Output`] alongside the in-order expanded vertices.
     fn run(
         vertices: &[char],
         edges: &[(char, char, usize)],
         h: impl FnMut(&char) -> usize,
-    ) -> (Output<char>, Vec<char>) {
+    ) -> (AllOutput<char>, Vec<char>) {
         let mut expanded = Vec::new();
-        let output = search(
+        let output = search_all(
             'S',
             TestGraph {
                 vertices,
@@ -308,6 +487,180 @@ mod tests {
     }
 
     #[test]
+    fn implicit_search_handles_cycles_and_reopening_without_initialization_events() {
+        // 0 --3--> 1 --2--> 3
+        // |        ^       |
+        // 1        1       0
+        // v        |       |
+        // 2 -------+       +--> 0
+        // h(2)=3; all other heuristics are zero.
+        let mut discovered = Vec::new();
+        let mut rediscovered = Vec::new();
+        let mut expanded = Vec::new();
+        let output = search(
+            0,
+            ImplicitGraph(|vertex: &usize| match vertex {
+                0 => vec![(0, 0), (0, 1), (0, 2)],
+                1 => vec![(1, 3)],
+                2 => vec![(2, 1)],
+                3 => vec![(3, 0)],
+                _ => unreachable!(),
+            }),
+            |vertex| if *vertex == 2 { 3 } else { 0 },
+            |edge| match edge {
+                (0, 0) | (3, 0) => 0,
+                (0, 1) => 3,
+                (0, 2) | (2, 1) => 1,
+                (1, 3) => 2,
+                _ => unreachable!(),
+            },
+            |event: Event<'_, usize>| match event {
+                Event::VertexInitialized(_) => {
+                    panic!("Implicit search must not emit initialization")
+                }
+                Event::VertexDiscovered(vertex) => discovered.push(*vertex),
+                Event::TargetRediscovered((source, target)) => {
+                    rediscovered.push((*source, *target));
+                }
+                Event::ExamineVertex(vertex) => expanded.push(*vertex),
+                _ => {}
+            },
+        );
+
+        assert_eq!(discovered, [0, 1, 2, 3]);
+        assert_eq!(rediscovered, [(2, 1)]);
+        assert_eq!(&expanded[..4], [0, 1, 2, 1]);
+        assert_vertices(
+            &output,
+            [
+                (0, 0, 0, 0, SearchStatus::Expanded),
+                (1, 2, 2, 2, SearchStatus::Expanded),
+                (2, 0, 1, 4, SearchStatus::Expanded),
+                (3, 1, 4, 4, SearchStatus::Expanded),
+            ],
+        );
+    }
+
+    #[test]
+    fn implicit_search_can_stop_on_an_infinite_graph() {
+        // 0 --1--> 1 --1--> 2 --1--> 3 --1--> ...
+        let mut expanded = Vec::new();
+        let output = search(
+            0,
+            ImplicitGraph(|vertex: &usize| {
+                assert!(*vertex < 3, "The goal's neighbors must not be generated");
+                core::iter::once((*vertex, *vertex + 1))
+            }),
+            |_| 0,
+            |_| 1,
+            |event: Event<'_, usize>| {
+                match event {
+                    Event::VertexInitialized(_) => panic!("Implicit search must not initialize"),
+                    Event::ExamineVertex(vertex) => {
+                        expanded.push(*vertex);
+                        if *vertex == 3 {
+                            return ControlFlow::Break(());
+                        }
+                    }
+                    _ => {}
+                }
+                ControlFlow::Continue(())
+            },
+        );
+
+        assert_eq!(expanded, [0, 1, 2, 3]);
+        assert_vertices(
+            &output,
+            [
+                (0, 0, 0, 0, SearchStatus::Expanded),
+                (1, 0, 1, 1, SearchStatus::Expanded),
+                (2, 1, 2, 2, SearchStatus::Expanded),
+                (3, 2, 3, 3, SearchStatus::Pending),
+            ],
+        );
+    }
+
+    #[test]
+    fn implicit_search_can_stop_before_creating_target_state() {
+        // 0 --1--> 1
+        let output = search(
+            0,
+            ImplicitGraph(|vertex: &usize| [(*vertex, *vertex + 1)]),
+            |vertex| {
+                assert_eq!(*vertex, 0, "Target heuristic must not be evaluated");
+                0
+            },
+            |_| panic!("The edge weight must not be evaluated"),
+            on_examine_edge(|_| ControlFlow::Break(())),
+        );
+
+        assert_vertices(&output, [(0, 0, 0, 0, SearchStatus::Pending)]);
+    }
+
+    #[test]
+    fn maximum_distance_is_reachable_in_both_search_modes() {
+        // S --usize::MAX--> G    U (isolated)
+        for eager in [false, true] {
+            let graph = TestGraph {
+                vertices: &['S', 'G', 'U'],
+                out_edges: |vertex: &char| {
+                    if *vertex == 'S' {
+                        Some(('S', 'G'))
+                    } else {
+                        None
+                    }
+                },
+            };
+            let mut discovered = Vec::new();
+            let visitor = on_vertex_discovered(|vertex| discovered.push(*vertex));
+            let expected = [
+                ('S', 'S', 0, 0, SearchStatus::Expanded),
+                ('G', 'S', usize::MAX, usize::MAX, SearchStatus::Expanded),
+            ];
+            if eager {
+                let mut output: AllOutput<char> =
+                    search_all('S', graph, |_| 0, |_| usize::MAX, visitor);
+                assert_eq!(
+                    output.vertices.remove(&'U'),
+                    Some(VertexState::Undiscovered)
+                );
+                assert_all_vertices(&output, expected);
+            } else {
+                let output: Output<char> = search('S', graph, |_| 0, |_| usize::MAX, visitor);
+                assert_eq!(output.vertices[&'G'].distance, usize::MAX);
+                assert_vertices(&output, expected);
+            }
+            assert_eq!(discovered, ['S', 'G']);
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "A* path distance overflow")]
+    fn overflowing_path_distance_is_rejected() {
+        // 0 --usize::MAX--> 1 --1--> 2
+        search(
+            0,
+            ImplicitGraph(|vertex: &usize| [(*vertex, *vertex + 1)]),
+            |_| 0,
+            |(source, _)| if *source == 0 { usize::MAX } else { 1 },
+            |_: Event<'_, usize>| {},
+        );
+    }
+
+    #[test]
+    #[should_panic(expected = "A* estimated total cost overflow")]
+    fn overflowing_estimated_cost_is_rejected() {
+        // 0 --usize::MAX--> 1 (h=1)
+        search(
+            0,
+            ImplicitGraph(|vertex: &usize| [(*vertex, *vertex + 1)]),
+            |vertex| if *vertex == 0 { 0 } else { 1 },
+            |_| usize::MAX,
+            |_: Event<'_, usize>| {},
+        );
+    }
+
+    #[test]
     fn visitor_can_stop_at_every_callback_and_preserve_partial_output() {
         // +---0----+
         // v        |
@@ -322,7 +675,7 @@ mod tests {
         fn run_until(
             stop_at: Option<Event<'static, char>>,
             events: &mut Vec<Event<'static, char>>,
-        ) -> Output<char> {
+        ) -> AllOutput<char> {
             let edges = [
                 ('S', 'A', 3),
                 ('S', 'B', 1),
@@ -330,7 +683,7 @@ mod tests {
                 ('A', 'S', 0),
                 ('B', 'A', 1),
             ];
-            search(
+            search_all(
                 'S',
                 TestGraph {
                     vertices: &['S', 'A', 'B', 'G'],
@@ -355,13 +708,14 @@ mod tests {
         }
         let mut complete_events = Vec::new();
         let complete = run_until(None, &mut complete_events);
-        assert_eq!(complete.distances[&'G'], 4);
-        assert!(
-            complete
-                .colors
-                .values()
-                .all(|color| matches!(color, Color::Black))
-        );
+        assert_eq!(reached(&complete, &'G').distance, 4);
+        assert!(complete.vertices.values().all(|state| matches!(
+            state,
+            VertexState::Discovered(VertexProperties {
+                status: SearchStatus::Expanded,
+                ..
+            })
+        )));
 
         for stop_at in [
             VertexInitialized(&'S'),
@@ -384,45 +738,46 @@ mod tests {
 
             match stop_at {
                 VertexInitialized(vertex) => {
-                    assert_eq!(output.distances, HashMap::from([(*vertex, usize::MAX)]));
-                    assert_eq!(output.costs, HashMap::from([(*vertex, usize::MAX)]));
-                    assert_eq!(output.predecessors, HashMap::from([(*vertex, *vertex)]));
-                    assert!(matches!(output.colors[vertex], Color::White));
+                    assert_eq!(
+                        output.vertices,
+                        HashMap::from([(*vertex, VertexState::Undiscovered)])
+                    );
                 }
                 VertexDiscovered(vertex) | ExamineVertex(vertex) => {
-                    assert_eq!(output.distances[vertex], if *vertex == 'S' { 0 } else { 3 });
-                    assert!(matches!(output.colors[vertex], Color::Gray));
-                    assert_eq!(output.distances[&'G'], usize::MAX);
+                    assert_eq!(
+                        reached(&output, vertex).distance,
+                        if *vertex == 'S' { 0 } else { 3 }
+                    );
+                    assert_eq!(reached(&output, vertex).status, SearchStatus::Pending);
+                    assert_eq!(output.vertices[&'G'], VertexState::Undiscovered);
                 }
                 ExamineEdge((_, target)) => {
-                    assert_eq!(output.distances[target], usize::MAX);
-                    assert_eq!(output.predecessors[target], *target);
-                    assert!(matches!(output.colors[target], Color::White));
+                    assert_eq!(output.vertices[target], VertexState::Undiscovered);
                 }
                 EdgeRelaxed((source, target)) | TargetRediscovered((source, target)) => {
                     let distance = if *source == 'S' { 3 } else { 2 };
-                    assert_eq!(output.distances[target], distance);
-                    assert_eq!(output.costs[target], distance);
-                    assert_eq!(output.predecessors[target], *source);
-                    assert!(matches!(output.colors[target], Color::Gray));
+                    assert_eq!(reached(&output, target).distance, distance);
+                    assert_eq!(reached(&output, target).cost, distance);
+                    assert_eq!(reached(&output, target).predecessor, *source);
+                    assert_eq!(reached(&output, target).status, SearchStatus::Pending);
                 }
                 EdgeNotRelaxed((source, target)) => {
-                    assert_eq!(output.distances[target], 0);
-                    assert_eq!(output.predecessors[target], *target);
-                    assert!(matches!(output.colors[source], Color::Gray));
+                    assert_eq!(reached(&output, target).distance, 0);
+                    assert_eq!(reached(&output, target).predecessor, *target);
+                    assert_eq!(reached(&output, source).status, SearchStatus::Pending);
                 }
                 VertexFinished(vertex) => {
-                    assert!(matches!(output.colors[vertex], Color::Black));
-                    assert!(matches!(output.colors[&'A'], Color::Gray));
-                    assert!(matches!(output.colors[&'B'], Color::Gray));
-                    assert_eq!(output.distances[&'G'], usize::MAX);
+                    assert_eq!(reached(&output, vertex).status, SearchStatus::Expanded);
+                    assert_eq!(reached(&output, &'A').status, SearchStatus::Pending);
+                    assert_eq!(reached(&output, &'B').status, SearchStatus::Pending);
+                    assert_eq!(output.vertices[&'G'], VertexState::Undiscovered);
                 }
             }
         }
     }
 
     #[test]
-    fn visitor_events_follow_search_order_without_rediscovering_gray_targets() {
+    fn visitor_events_follow_search_order_without_rediscovering_open_targets() {
         // S --10--> A
         // |         ^
         // 1         2
@@ -431,7 +786,7 @@ mod tests {
         use Event::*;
 
         let mut events = Vec::new();
-        let output = search(
+        let output = search_all(
             'S',
             TestGraph {
                 vertices: &['S', 'A', 'B'],
@@ -475,14 +830,15 @@ mod tests {
                 VertexFinished(&'A'),
             ]
         );
-        assert_eq!(output.distances[&'A'], 3);
-        assert_eq!(output.predecessors[&'A'], 'B');
-        assert!(
-            output
-                .colors
-                .values()
-                .all(|color| matches!(color, Color::Black))
-        );
+        assert_eq!(reached(&output, &'A').distance, 3);
+        assert_eq!(reached(&output, &'A').predecessor, 'B');
+        assert!(output.vertices.values().all(|state| matches!(
+            state,
+            VertexState::Discovered(VertexProperties {
+                status: SearchStatus::Expanded,
+                ..
+            })
+        )));
     }
 
     #[test]
@@ -495,7 +851,7 @@ mod tests {
         use Event::*;
 
         let mut events = Vec::new();
-        let output = search(
+        let output = search_all(
             'S',
             TestGraph {
                 vertices: &['S', 'G', 'A', 'X'],
@@ -523,14 +879,13 @@ mod tests {
         assert_eq!(events.last(), Some(&ExamineVertex(&'G')));
         assert!(!events.contains(&VertexFinished(&'G')));
         assert!(!events.contains(&ExamineVertex(&'A')));
-        assert_eq!(output.distances[&'G'], 2);
-        assert_eq!(output.costs[&'G'], 2);
-        assert_eq!(output.predecessors[&'G'], 'S');
-        assert!(matches!(output.colors[&'S'], Color::Black));
-        assert!(matches!(output.colors[&'G'], Color::Gray));
-        assert!(matches!(output.colors[&'A'], Color::Gray));
-        assert_eq!(output.distances[&'X'], usize::MAX);
-        assert!(matches!(output.colors[&'X'], Color::White));
+        assert_eq!(reached(&output, &'G').distance, 2);
+        assert_eq!(reached(&output, &'G').cost, 2);
+        assert_eq!(reached(&output, &'G').predecessor, 'S');
+        assert_eq!(reached(&output, &'S').status, SearchStatus::Expanded);
+        assert_eq!(reached(&output, &'G').status, SearchStatus::Pending);
+        assert_eq!(reached(&output, &'A').status, SearchStatus::Pending);
+        assert_eq!(output.vertices[&'X'], VertexState::Undiscovered);
     }
 
     #[test]
@@ -539,7 +894,7 @@ mod tests {
         use Event::*;
 
         let mut events = Vec::new();
-        let output = search(
+        let output = search_all(
             'S',
             TestGraph {
                 vertices: &['S', 'A', 'B'],
@@ -553,16 +908,12 @@ mod tests {
         );
 
         assert_eq!(events, [VertexInitialized(&'S'), VertexInitialized(&'A')]);
-        let expected = HashMap::from([('S', usize::MAX), ('A', usize::MAX)]);
-        assert_eq!(output.distances, expected);
-        assert_eq!(output.costs, expected);
-        assert_eq!(output.predecessors, HashMap::from([('S', 'S'), ('A', 'A')]));
-        assert_eq!(output.colors.len(), 2);
-        assert!(
-            output
-                .colors
-                .values()
-                .all(|color| matches!(color, Color::White))
+        assert_eq!(
+            output.vertices,
+            HashMap::from([
+                ('S', VertexState::Undiscovered),
+                ('A', VertexState::Undiscovered)
+            ])
         );
     }
 
@@ -576,7 +927,7 @@ mod tests {
         use Event::*;
 
         let mut events = Vec::new();
-        let output = search(
+        let output = search_all(
             'S',
             TestGraph {
                 vertices: &['S', 'A', 'B'],
@@ -605,12 +956,9 @@ mod tests {
                 ExamineEdge((&'S', &'A')),
             ]
         );
-        assert!(matches!(output.colors[&'S'], Color::Gray));
+        assert_eq!(reached(&output, &'S').status, SearchStatus::Pending);
         for vertex in ['A', 'B'] {
-            assert_eq!(output.distances[&vertex], usize::MAX);
-            assert_eq!(output.costs[&vertex], usize::MAX);
-            assert_eq!(output.predecessors[&vertex], vertex);
-            assert!(matches!(output.colors[&vertex], Color::White));
+            assert_eq!(output.vertices[&vertex], VertexState::Undiscovered);
         }
     }
 
@@ -619,10 +967,7 @@ mod tests {
         // S (h=7)
         let (output, expanded) = run(&['S'], &[], |_| 7);
 
-        assert_eq!(output.distances, HashMap::from([('S', 0)]));
-        assert_eq!(output.costs, HashMap::from([('S', 7)]));
-        assert_eq!(output.predecessors, HashMap::from([('S', 'S')]));
-        assert!(matches!(output.colors[&'S'], Color::Black));
+        assert_all_vertices(&output, [('S', 'S', 0, 7, SearchStatus::Expanded)]);
         assert_eq!(expanded, ['S']);
     }
 
@@ -631,12 +976,9 @@ mod tests {
         // S --2--> A    U (isolated)
         let (output, expanded) = run(&['S', 'A', 'U'], &[('S', 'A', 2)], |_| 0);
 
-        assert_eq!(output.distances[&'U'], usize::MAX);
-        assert_eq!(output.costs[&'U'], usize::MAX);
-        assert_eq!(output.predecessors[&'U'], 'U');
-        assert!(matches!(output.colors[&'U'], Color::White));
-        assert!(matches!(output.colors[&'S'], Color::Black));
-        assert!(matches!(output.colors[&'A'], Color::Black));
+        assert_eq!(output.vertices[&'U'], VertexState::Undiscovered);
+        assert_eq!(reached(&output, &'S').status, SearchStatus::Expanded);
+        assert_eq!(reached(&output, &'A').status, SearchStatus::Expanded);
         assert_eq!(expanded, ['S', 'A']);
     }
 
@@ -655,20 +997,13 @@ mod tests {
             },
         );
 
-        assert_eq!(
-            output.distances,
-            HashMap::from([('S', 0), ('A', 2), ('B', 5)])
-        );
-        assert_eq!(output.costs, HashMap::from([('S', 5), ('A', 5), ('B', 5)]));
-        assert_eq!(
-            output.predecessors,
-            HashMap::from([('S', 'S'), ('A', 'S'), ('B', 'A')])
-        );
-        assert!(
-            output
-                .colors
-                .values()
-                .all(|color| matches!(color, Color::Black))
+        assert_all_vertices(
+            &output,
+            [
+                ('S', 'S', 0, 5, SearchStatus::Expanded),
+                ('A', 'S', 2, 5, SearchStatus::Expanded),
+                ('B', 'A', 5, 5, SearchStatus::Expanded),
+            ],
         );
     }
 
@@ -685,10 +1020,10 @@ mod tests {
             |_| 0,
         );
 
-        assert_eq!(output.distances[&'A'], 3);
-        assert_eq!(output.costs[&'A'], 3);
-        assert_eq!(output.predecessors[&'A'], 'B');
-        assert_eq!(output.predecessors[&'B'], 'S');
+        assert_eq!(reached(&output, &'A').distance, 3);
+        assert_eq!(reached(&output, &'A').cost, 3);
+        assert_eq!(reached(&output, &'A').predecessor, 'B');
+        assert_eq!(reached(&output, &'B').predecessor, 'S');
     }
 
     #[test]
@@ -722,18 +1057,19 @@ mod tests {
         );
 
         assert_eq!(&expanded[..4], ['S', 'A', 'B', 'A']);
-        assert_eq!(output.distances[&'A'], 2);
-        assert_eq!(output.distances[&'G'], 4);
-        assert_eq!(output.costs[&'A'], 2);
-        assert_eq!(output.costs[&'G'], 4);
-        assert_eq!(output.predecessors[&'A'], 'B');
-        assert_eq!(output.predecessors[&'G'], 'A');
-        assert!(
-            output
-                .colors
-                .values()
-                .all(|color| matches!(color, Color::Black))
-        );
+        assert_eq!(reached(&output, &'A').distance, 2);
+        assert_eq!(reached(&output, &'G').distance, 4);
+        assert_eq!(reached(&output, &'A').cost, 2);
+        assert_eq!(reached(&output, &'G').cost, 4);
+        assert_eq!(reached(&output, &'A').predecessor, 'B');
+        assert_eq!(reached(&output, &'G').predecessor, 'A');
+        assert!(output.vertices.values().all(|state| matches!(
+            state,
+            VertexState::Discovered(VertexProperties {
+                status: SearchStatus::Expanded,
+                ..
+            })
+        )));
     }
 
     #[test]
@@ -756,13 +1092,14 @@ mod tests {
             |_| 0,
         );
 
-        assert_eq!(
-            output.distances,
-            HashMap::from([('S', 0), ('A', 0), ('B', 0), ('G', 2)])
-        );
-        assert_eq!(
-            output.predecessors,
-            HashMap::from([('S', 'S'), ('A', 'S'), ('B', 'A'), ('G', 'B')])
+        assert_all_vertices(
+            &output,
+            [
+                ('S', 'S', 0, 0, SearchStatus::Expanded),
+                ('A', 'S', 0, 0, SearchStatus::Expanded),
+                ('B', 'A', 0, 0, SearchStatus::Expanded),
+                ('G', 'B', 2, 2, SearchStatus::Expanded),
+            ],
         );
         assert_eq!(expanded, ['S', 'A', 'B', 'G']);
     }
@@ -780,15 +1117,20 @@ mod tests {
             |_| 0,
         );
 
+        let distances = output
+            .vertices
+            .iter()
+            .map(|(vertex, _)| (*vertex, reached(&output, vertex).distance))
+            .collect::<HashMap<_, _>>();
         assert_eq!(
-            output.distances,
+            distances,
             HashMap::from([('S', 0), ('A', 1), ('B', 1), ('G', 2)])
         );
-        let predecessor = output.predecessors[&'G'];
+        let predecessor = reached(&output, &'G').predecessor;
         assert!(matches!(predecessor, 'A' | 'B'));
         assert_eq!(predecessor, expanded[1]);
-        assert_eq!(output.predecessors[&predecessor], 'S');
-        assert_eq!(output.predecessors[&'S'], 'S');
+        assert_eq!(reached(&output, &predecessor).predecessor, 'S');
+        assert_eq!(reached(&output, &'S').predecessor, 'S');
     }
 
     #[test]
@@ -812,18 +1154,14 @@ mod tests {
             |_| 0,
         );
 
-        let expected = HashMap::from([('S', 0), ('A', 3), ('B', 1), ('G', 4)]);
-        assert_eq!(output.distances, expected);
-        assert_eq!(output.costs, expected);
-        assert_eq!(
-            output.predecessors,
-            HashMap::from([('S', 'S'), ('A', 'B'), ('B', 'S'), ('G', 'A')])
-        );
-        assert!(
-            output
-                .colors
-                .values()
-                .all(|color| matches!(color, Color::Black))
+        assert_all_vertices(
+            &output,
+            [
+                ('S', 'S', 0, 0, SearchStatus::Expanded),
+                ('A', 'B', 3, 3, SearchStatus::Expanded),
+                ('B', 'S', 1, 1, SearchStatus::Expanded),
+                ('G', 'A', 4, 4, SearchStatus::Expanded),
+            ],
         );
     }
 }

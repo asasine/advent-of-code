@@ -168,7 +168,9 @@ pub use per_event::{
 /// ```
 #[allow(unused_variables, reason = "default method bodies")]
 pub trait Visitor<V> {
-    /// A `vertex` was first initialized.
+    /// A `vertex` was initialized during [`super::search_all`]'s upfront enumeration.
+    ///
+    /// This is never invoked by [`super::search`], which initializes vertex state silently.
     fn vertex_initialized(&mut self, vertex: &V) -> ControlFlow<()> {
         ControlFlow::Continue(())
     }

@@ -1,16 +1,13 @@
+use crate::graph::{Graph, OutEdges, Vertices};
 use core::{cmp::Reverse, hash::Hash, ops::ControlFlow};
 use std::collections::{HashMap, binary_heap::BinaryHeap};
 
-#[doc(hidden)]
-pub mod doc_support;
 mod visitor;
-pub use visitor::{
-    Event, IntoControlFlow, Visitor, on_edge_not_relaxed, on_edge_relaxed, on_examine_edge,
-    on_examine_vertex, on_target_rediscovered, on_vertex_discovered, on_vertex_finished,
-    on_vertex_initialized,
-};
 
-use crate::graph::{Graph, OutEdges, Vertices};
+pub use visitor::{
+    Event, Visitor, on_edge_not_relaxed, on_edge_relaxed, on_examine_edge, on_examine_vertex,
+    on_target_rediscovered, on_vertex_discovered, on_vertex_finished, on_vertex_initialized,
+};
 
 /// The [A* Algorithm](https://en.wikipedia.org/wiki/A%2A_search_algorithm) is a search guided by a
 /// heuristic function.
@@ -229,12 +226,11 @@ where
 /// [`VertexState`] instead to also represent enumerated, undiscovered vertices.
 ///
 /// ```
-/// # use solutions::graph::astar::doc_support::{get_graph, h, w};
-/// use solutions::graph::astar::{search, Event, Output, VertexProperties};
+/// # use solutions::graph::doc_support::{get_graph, h, w};
+/// use solutions::graph::astar::{search, Output, VertexProperties};
 ///
-/// let output: Output<char> = search('A', get_graph(), h, w, |_: Event<'_, char>| {});
+/// let output: Output<char> = search('A', get_graph(), h, w, ());
 /// let start: &VertexProperties<char> = &output.vertices[&'A'];
-/// assert_eq!(start.distance, 0);
 /// ```
 pub struct Output<V, P = VertexProperties<V>> {
     pub vertices: HashMap<V, P>,
@@ -304,6 +300,7 @@ impl<V, P: Hash> Hash for QueueEntry<V, P> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::graph::EdgeList;
 
     fn assert_vertices<V: Eq + Hash + core::fmt::Debug, const N: usize>(
         output: &Output<V>,
@@ -364,17 +361,17 @@ mod tests {
     impl<F, E> OutEdges for ImplicitGraph<F>
     where
         F: Fn(&usize) -> E,
-        E: IntoIterator<Item = (usize, usize)>,
+        E: IntoIterator<Item = Self::Edge>,
     {
-        fn out_edges(&self, vertex: &usize) -> impl IntoIterator<Item = (usize, usize)> {
+        fn out_edges(&self, vertex: &Self::Vertex) -> impl IntoIterator<Item = Self::Edge> {
             (self.0)(vertex)
         }
 
-        fn source(&self, edge: &(usize, usize)) -> usize {
+        fn source(&self, edge: &Self::Edge) -> usize {
             edge.0
         }
 
-        fn target(&self, edge: &(usize, usize)) -> usize {
+        fn target(&self, edge: &Self::Edge) -> usize {
             edge.1
         }
     }
@@ -398,17 +395,17 @@ mod tests {
     impl<F, E> OutEdges for TestGraph<'_, F>
     where
         F: Fn(&char) -> E,
-        E: IntoIterator<Item = (char, char)>,
+        E: IntoIterator<Item = Self::Edge>,
     {
-        fn out_edges(&self, vertex: &char) -> impl IntoIterator<Item = (char, char)> {
+        fn out_edges(&self, vertex: &Self::Vertex) -> impl IntoIterator<Item = Self::Edge> {
             (self.out_edges)(vertex)
         }
 
-        fn source(&self, edge: &(char, char)) -> char {
+        fn source(&self, edge: &Self::Edge) -> char {
             edge.0
         }
 
-        fn target(&self, edge: &(char, char)) -> char {
+        fn target(&self, edge: &Self::Edge) -> char {
             edge.1
         }
     }
@@ -420,25 +417,13 @@ mod tests {
         events: &'a mut Vec<Event<'v, char>>,
     ) -> impl Visitor<char> + 'a {
         move |event: Event<'_, char>| {
-            use Event::*;
-
             // Rebind short-lived callback references to the graph's stable vertex storage.
-            let vertex = |value: &char| {
+            let event = event.map(|value| {
                 vertices
                     .iter()
                     .find(|vertex| *vertex == value)
                     .expect("Every event vertex must belong to the graph")
-            };
-            let event = match event {
-                VertexInitialized(v) => VertexInitialized(vertex(v)),
-                VertexDiscovered(v) => VertexDiscovered(vertex(v)),
-                ExamineVertex(v) => ExamineVertex(vertex(v)),
-                ExamineEdge((s, t)) => ExamineEdge((vertex(s), vertex(t))),
-                EdgeRelaxed((s, t)) => EdgeRelaxed((vertex(s), vertex(t))),
-                EdgeNotRelaxed((s, t)) => EdgeNotRelaxed((vertex(s), vertex(t))),
-                TargetRediscovered((s, t)) => TargetRediscovered((vertex(s), vertex(t))),
-                VertexFinished(v) => VertexFinished(vertex(v)),
-            };
+            });
             events.push(event);
             if stop_at == Some(event) {
                 ControlFlow::Break(())
@@ -459,16 +444,8 @@ mod tests {
         let mut expanded = Vec::new();
         let output = search_all(
             'S',
-            TestGraph {
-                vertices,
-                out_edges: |source: &char| {
-                    let source = *source;
-                    edges
-                        .iter()
-                        .filter(move |(from, _, _)| *from == source)
-                        .map(|(from, to, _)| (*from, *to))
-                },
-            },
+            EdgeList::new(edges.iter().map(|&(source, target, _)| (source, target)))
+                .with_vertices(vertices.iter().copied()),
             h,
             |(source, target)| {
                 edges
@@ -483,6 +460,25 @@ mod tests {
         );
 
         (output, expanded)
+    }
+
+    #[test]
+    fn unit_visitor_completes_search_and_search_all() {
+        let graph =
+            || EdgeList::new([('S', 'S'), ('S', 'A'), ('A', 'S')]).with_vertices(['S', 'A', 'U']);
+        let expected = [
+            ('S', 'S', 0, 0, SearchStatus::Expanded),
+            ('A', 'S', 1, 1, SearchStatus::Expanded),
+        ];
+        let output = search('S', graph(), |_| 0, |_| 1, ());
+        assert_vertices(&output, expected);
+
+        let mut output = search_all('S', graph(), |_| 0, |_| 1, ());
+        assert_eq!(
+            output.vertices.remove(&'U'),
+            Some(VertexState::Undiscovered),
+        );
+        assert_all_vertices(&output, expected);
     }
 
     #[test]
@@ -573,11 +569,7 @@ mod tests {
             id,
             clones: &clones,
         };
-        let mut searcher = Searcher::new(
-            |_: &TrackedVertex<'_>| 0,
-            |_| 1,
-            |_: Event<'_, TrackedVertex<'_>>| {},
-        );
+        let mut searcher = Searcher::new(|_: &TrackedVertex<'_>| 0, |_| 1, ());
         assert!(searcher.discover_start(vertex(0)).is_continue());
 
         clones.set(0);
@@ -708,16 +700,7 @@ mod tests {
     fn maximum_distance_is_reachable_in_both_search_modes() {
         // S --usize::MAX--> G    U (isolated)
         for eager in [false, true] {
-            let graph = TestGraph {
-                vertices: &['S', 'G', 'U'],
-                out_edges: |vertex: &char| {
-                    if *vertex == 'S' {
-                        Some(('S', 'G'))
-                    } else {
-                        None
-                    }
-                },
-            };
+            let graph = EdgeList::new([('S', 'G')]).with_vertices(['S', 'G', 'U']);
             let mut discovered = Vec::new();
             let visitor = on_vertex_discovered(|vertex| discovered.push(*vertex));
             let expected = [
@@ -750,7 +733,7 @@ mod tests {
             ImplicitGraph(|vertex: &usize| [(*vertex, *vertex + 1)]),
             |_| 0,
             |(source, _)| if *source == 0 { usize::MAX } else { 1 },
-            |_: Event<'_, usize>| {},
+            (),
         );
     }
 
@@ -763,7 +746,7 @@ mod tests {
             ImplicitGraph(|vertex: &usize| [(*vertex, *vertex + 1)]),
             |vertex| if *vertex == 0 { 0 } else { 1 },
             |_| usize::MAX,
-            |_: Event<'_, usize>| {},
+            (),
         );
     }
 
@@ -792,16 +775,8 @@ mod tests {
             ];
             search_all(
                 'S',
-                TestGraph {
-                    vertices: &['S', 'A', 'B', 'G'],
-                    out_edges: |source: &char| {
-                        let source = *source;
-                        edges
-                            .iter()
-                            .filter(move |(from, _, _)| *from == source)
-                            .map(|(from, to, _)| (*from, *to))
-                    },
-                },
+                EdgeList::new(edges.iter().map(|&(source, target, _)| (source, target)))
+                    .with_vertices(['S', 'A', 'B', 'G']),
                 |vertex| if *vertex == 'B' { 3 } else { 0 },
                 |(source, target)| {
                     edges
@@ -895,15 +870,7 @@ mod tests {
         let mut events = Vec::new();
         let output = search_all(
             'S',
-            TestGraph {
-                vertices: &['S', 'A', 'B'],
-                out_edges: |source: &char| match source {
-                    'S' => [('S', 'A'), ('S', 'B')].as_slice().into_iter().copied(),
-                    'B' => [('B', 'A')].as_slice().into_iter().copied(),
-                    'A' => [].as_slice().into_iter().copied(),
-                    _ => unreachable!(),
-                },
-            },
+            EdgeList::new([('S', 'A'), ('S', 'B'), ('B', 'A')]).with_vertices(['S', 'A', 'B']),
             |_| 0,
             |edge| match edge {
                 ('S', 'A') => 10,
@@ -1036,10 +1003,7 @@ mod tests {
         let mut events = Vec::new();
         let output = search_all(
             'S',
-            TestGraph {
-                vertices: &['S', 'A', 'B'],
-                out_edges: |_: &char| [('S', 'A'), ('S', 'B')],
-            },
+            EdgeList::new([('S', 'A'), ('S', 'B')]).with_vertices(['S', 'A', 'B']),
             |vertex| {
                 assert_eq!(*vertex, 'S', "No target heuristic should be evaluated");
                 0

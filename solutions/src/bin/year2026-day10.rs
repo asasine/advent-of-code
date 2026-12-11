@@ -5,13 +5,10 @@
 use core::{fmt::Display, hash::Hash, str::FromStr};
 use derive::ParseChar;
 use solutions::{
-    graph::{Graph, OutEdges, astar},
+    graph::{Graph, OutEdges, astar, bfs},
     grid::{Coordinate, Direction, Grid},
 };
-use std::{
-    collections::{HashMap, HashSet, vec_deque::VecDeque},
-    rc::Rc,
-};
+use std::rc::Rc;
 use tracing::{debug, instrument};
 
 #[instrument(skip(input), level = "debug")]
@@ -46,26 +43,61 @@ impl Region {
     }
 
     fn find_minimum_instructions_for(&self, source: Coordinate) -> usize {
-        let mut queue = VecDeque::from([source]);
-        let mut dist = HashMap::from([(source, 0usize)]);
-        let mut explored = HashSet::new();
-        while let Some(v) = queue.pop_front() {
-            if let Some(&Cell::Shelter) = self.0.get(v) {
-                return dist[&v];
+        struct RobotGraph<'a>(&'a Grid<Cell>);
+
+        impl Graph for RobotGraph<'_> {
+            type Vertex = Coordinate;
+            type Edge = (Coordinate, Coordinate);
+        }
+
+        impl OutEdges for RobotGraph<'_> {
+            fn out_edges(
+                &self,
+                source: &Coordinate,
+            ) -> impl IntoIterator<Item = (Coordinate, Coordinate)> {
+                self.adjacent_vertices(source)
+                    .into_iter()
+                    .map(|target| (*source, target))
             }
 
-            for w in v.von_neumann().into_iter().flatten().filter(|w| {
-                let cell = self.0.get(*w);
-                matches!(cell, Some(Cell::Path | Cell::Shelter))
-            }) {
-                if explored.insert(w) {
-                    dist.insert(w, dist[&v] + 1);
-                    queue.push_back(w);
-                }
+            fn source(&self, edge: &(Coordinate, Coordinate)) -> Coordinate {
+                edge.0
+            }
+
+            fn target(&self, edge: &(Coordinate, Coordinate)) -> Coordinate {
+                edge.1
+            }
+
+            fn adjacent_vertices(
+                &self,
+                source: &Coordinate,
+            ) -> impl IntoIterator<Item = Coordinate> {
+                source
+                    .von_neumann()
+                    .into_iter()
+                    .flatten()
+                    .filter(|&target| {
+                        matches!(self.0.get(target), Some(Cell::Path | Cell::Shelter))
+                    })
             }
         }
 
-        panic!("No path");
+        let mut shelter = None;
+        let output = bfs::search(
+            source,
+            RobotGraph(&self.0),
+            bfs::on_vertex_discovered(|&vertex| {
+                if matches!(self.0.get(vertex), Some(Cell::Shelter)) {
+                    shelter = Some(vertex);
+                    true
+                } else {
+                    false
+                }
+            }),
+        );
+
+        let shelter = shelter.expect("No path");
+        output.vertices[&shelter].distance
     }
 
     fn find_group_minimum_instructions(&self) -> usize {
@@ -309,6 +341,22 @@ mod tests {
     fn part1_example() {
         let input = include_str!("../../data/examples/2026/10/1.txt");
         assert_eq!(48384, part1(input));
+    }
+
+    #[test]
+    fn part1_finds_the_nearest_shelter() {
+        assert_eq!(part1("#######\n#S..@S#\n#######"), 1);
+    }
+
+    #[test]
+    fn part1_follows_paths_around_crystals() {
+        assert_eq!(part1("#######\n#@#..S#\n#.....#\n#######"), 6);
+    }
+
+    #[test]
+    #[should_panic(expected = "No path")]
+    fn part1_cannot_move_through_other_robots() {
+        part1("#######\n#@@..S#\n#######");
     }
 
     #[test]

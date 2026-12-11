@@ -1,6 +1,6 @@
 use core::ops::ControlFlow;
 
-/// Converts a [`Visitor`](super::Visitor)'s callback's return value into search control flow.
+/// Converts a graph search visitor's callback return value into search control flow.
 ///
 /// - [`ControlFlow<()>`] is always passed through.
 /// - `()` always continues.

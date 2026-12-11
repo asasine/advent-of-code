@@ -3,13 +3,8 @@
 //! https://adventofcode.com/2026/day/9
 
 use core::{fmt::Display, str::FromStr};
-use std::{
-    collections::{HashMap, HashSet},
-    process::Command,
-};
-
 use itertools::Itertools;
-use solutions::grid::{Coordinate, Grid};
+use solutions::grid::{Coordinate, Four, Grid};
 use tracing::{debug, instrument, trace};
 
 #[instrument(skip(input), level = "debug")]
@@ -22,8 +17,11 @@ fn part1(input: &str) -> u64 {
 }
 
 #[instrument(skip(input), level = "debug")]
-fn part2(input: &str) -> usize {
-    0
+fn part2(input: &str) -> u64 {
+    let original: Mainboard = input.parse().unwrap();
+    debug!("\n{}", original.0);
+    let deduced = original.deduce().complete();
+    deduced.print_time()
 }
 
 fn main() {
@@ -64,6 +62,11 @@ impl Mainboard {
         self
     }
 
+    /// Complete the circuit by filling in all shapes into a single, continuous circuit.
+    fn complete(mut self) -> Self {
+        self
+    }
+
     fn print_time(&self) -> u64 {
         self.0
             .enumerate()
@@ -84,115 +87,34 @@ impl Mainboard {
             .grid_iter()
             .filter_map(|c| {
                 let &cell = self.0.get(c).unwrap();
-                if cell != Cell::DamagedTrace {
+                if cell != Cell::Damaged {
                     return None;
                 }
 
-                // can be something else
-                let [up, right, down, left] =
-                    c.von_neumann().map(|c| c.and_then(|c| self.0.get(c)));
+                let neighbors = c.von_neumann().map(|c| c.and_then(|c| self.0.get(c)));
 
                 // determine if each direction allows and/or requires a trace to leave into it
-                let must_up = matches!(
-                    up,
-                    Some(
-                        Cell::VerticalTrace
-                            | Cell::CornerTrace(CornerTrace::BelowLeft | CornerTrace::BelowRight)
-                    )
-                );
+                const MUST_POSSIBILITIES: Four<[Trace; 3]> = Four {
+                    up: [Trace::Vertical, Trace::BelowLeft, Trace::BelowRight],
+                    right: [Trace::Horizontal, Trace::AboveLeft, Trace::BelowLeft],
+                    down: [Trace::Vertical, Trace::AboveLeft, Trace::AboveRight],
+                    left: [Trace::Horizontal, Trace::AboveRight, Trace::BelowRight],
+                };
 
-                let must_right = matches!(
-                    right,
-                    Some(
-                        Cell::HorizontalTrace
-                            | Cell::CornerTrace(CornerTrace::AboveLeft | CornerTrace::BelowLeft)
-                    )
-                );
+                let must = neighbors.zip(MUST_POSSIBILITIES).map(|(cell, possibilities)| {
+                    matches!(cell, Some(Cell::Trace(trace)) if possibilities.contains(trace))
+                });
 
-                let must_down = matches!(
-                    down,
-                    Some(
-                        Cell::VerticalTrace
-                            | Cell::CornerTrace(CornerTrace::AboveLeft | CornerTrace::AboveRight)
-                    )
-                );
+                let can = must
+                    .zip(neighbors)
+                    .map(|(must, cell)| must || cell == Some(&Cell::Damaged));
 
-                let must_left = matches!(
-                    left,
-                    Some(
-                        Cell::HorizontalTrace
-                            | Cell::CornerTrace(CornerTrace::AboveRight | CornerTrace::BelowRight)
-                    )
-                );
+                trace!(?c, ?cell, ?must, ?can);
 
-                trace!(?c, ?cell, ?must_up, ?must_right, ?must_down, ?must_left);
-
-                fn possibility(up: bool, right: bool, down: bool, left: bool) -> Option<Cell> {
-                    if up && right {
-                        Some(Cell::CornerTrace(CornerTrace::AboveRight))
-                    } else if right && down {
-                        Some(Cell::CornerTrace(CornerTrace::BelowRight))
-                    } else if down && left {
-                        Some(Cell::CornerTrace(CornerTrace::BelowLeft))
-                    } else if left && up {
-                        Some(Cell::CornerTrace(CornerTrace::AboveLeft))
-                    } else if up && down {
-                        Some(Cell::VerticalTrace)
-                    } else if left && right {
-                        Some(Cell::HorizontalTrace)
-                    } else {
-                        None
-                    }
-                }
-
-                if let Some(must) = possibility(must_up, must_right, must_down, must_left) {
-                    return Some((c, must));
-                }
-
-                let can_up = matches!(
-                    up,
-                    Some(
-                        Cell::DamagedTrace
-                            | Cell::VerticalTrace
-                            | Cell::CornerTrace(CornerTrace::BelowLeft | CornerTrace::BelowRight)
-                    )
-                );
-                let can_right = matches!(
-                    right,
-                    Some(
-                        Cell::DamagedTrace
-                            | Cell::HorizontalTrace
-                            | Cell::CornerTrace(CornerTrace::AboveLeft | CornerTrace::BelowLeft)
-                    )
-                );
-                let can_down = matches!(
-                    down,
-                    Some(
-                        Cell::DamagedTrace
-                            | Cell::VerticalTrace
-                            | Cell::CornerTrace(CornerTrace::AboveLeft | CornerTrace::AboveRight)
-                    )
-                );
-                let can_left = matches!(
-                    left,
-                    Some(
-                        Cell::DamagedTrace
-                            | Cell::HorizontalTrace
-                            | Cell::CornerTrace(CornerTrace::AboveRight | CornerTrace::BelowRight)
-                    )
-                );
-                trace!(?c, ?cell, ?can_up, ?can_right, ?can_down, ?can_left);
-
-                match [can_up, can_right, can_down, can_left] {
-                    [true, true, false, false] => Some(Cell::CornerTrace(CornerTrace::AboveRight)),
-                    [false, true, true, false] => Some(Cell::CornerTrace(CornerTrace::BelowRight)),
-                    [false, false, true, true] => Some(Cell::CornerTrace(CornerTrace::BelowLeft)),
-                    [true, false, false, true] => Some(Cell::CornerTrace(CornerTrace::AboveLeft)),
-                    [true, false, true, false] => Some(Cell::VerticalTrace),
-                    [false, true, false, true] => Some(Cell::HorizontalTrace),
-                    _ => None,
-                }
-                .map(|cell| (c, cell))
+                Trace::try_from_must(must)
+                    .or(Trace::try_from_can(can))
+                    .map(|trace| (c, Cell::Trace(trace)))
+                    .ok()
             })
             .collect_vec()
     }
@@ -202,17 +124,9 @@ impl Mainboard {
 enum Cell {
     /// `#`
     Obstruction,
-
     /// `.`
-    DamagedTrace,
-
-    /// `|`
-    VerticalTrace,
-
-    /// `-`
-    HorizontalTrace,
-
-    CornerTrace(CornerTrace),
+    Damaged,
+    Trace(Trace),
 }
 
 impl TryFrom<char> for Cell {
@@ -222,10 +136,8 @@ impl TryFrom<char> for Cell {
         use Cell::*;
         Ok(match value {
             '#' => Obstruction,
-            '.' => DamagedTrace,
-            '|' => VerticalTrace,
-            '-' => HorizontalTrace,
-            value => CornerTrace(value.try_into()?),
+            '.' => Damaged,
+            value => Trace(value.try_into()?),
         })
     }
 }
@@ -234,10 +146,8 @@ impl Display for Cell {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let c: &dyn Display = match self {
             Self::Obstruction => &'#',
-            Self::DamagedTrace => &'.',
-            Self::VerticalTrace => &'|',
-            Self::HorizontalTrace => &'-',
-            Self::CornerTrace(corner_trace) => corner_trace,
+            Self::Damaged => &'.',
+            Self::Trace(trace) => trace,
         };
 
         c.fmt(f)
@@ -245,7 +155,11 @@ impl Display for Cell {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-enum CornerTrace {
+enum Trace {
+    /// `|`
+    Vertical,
+    /// `-`
+    Horizontal,
     /// `F`
     BelowRight,
     /// `7`
@@ -256,11 +170,93 @@ enum CornerTrace {
     AboveLeft,
 }
 
-impl TryFrom<char> for CornerTrace {
+impl Trace {
+    /// Whether the current trace connects to each cardinal direction.
+    fn connects_to(&self) -> Four<bool> {
+        use Trace::*;
+        Four {
+            up: matches!(self, Vertical | BelowLeft | BelowRight),
+            right: matches!(self, Horizontal | AboveLeft | BelowLeft),
+            down: matches!(self, Vertical | AboveLeft | AboveRight),
+            left: matches!(self, Horizontal | AboveRight | AboveLeft),
+        }
+    }
+
+    fn try_from_must(
+        Four {
+            up,
+            right,
+            down,
+            left,
+        }: Four<bool>,
+    ) -> Result<Self, ()> {
+        if up && right {
+            Ok(Trace::AboveRight)
+        } else if right && down {
+            Ok(Trace::BelowRight)
+        } else if down && left {
+            Ok(Trace::BelowLeft)
+        } else if left && up {
+            Ok(Trace::AboveLeft)
+        } else if up && down {
+            Ok(Trace::Vertical)
+        } else if left && right {
+            Ok(Trace::Horizontal)
+        } else {
+            Err(())
+        }
+    }
+
+    fn try_from_can(can: Four<bool>) -> Result<Self, ()> {
+        match can {
+            Four {
+                up: true,
+                right: true,
+                down: false,
+                left: false,
+            } => Ok(Trace::AboveRight),
+            Four {
+                up: false,
+                right: true,
+                down: true,
+                left: false,
+            } => Ok(Trace::BelowRight),
+            Four {
+                up: false,
+                right: false,
+                down: true,
+                left: true,
+            } => Ok(Trace::BelowLeft),
+            Four {
+                up: true,
+                right: false,
+                down: false,
+                left: true,
+            } => Ok(Trace::AboveLeft),
+            Four {
+                up: true,
+                right: false,
+                down: true,
+                left: false,
+            } => Ok(Trace::Vertical),
+            Four {
+                up: false,
+                right: true,
+                down: false,
+                left: true,
+            } => Ok(Trace::Horizontal),
+            _ => Err(()),
+        }
+    }
+}
+
+impl TryFrom<char> for Trace {
     type Error = char;
     fn try_from(value: char) -> Result<Self, Self::Error> {
-        use CornerTrace::*;
+        use Trace::*;
         match value {
+            '|' => Ok(Vertical),
+            '-' => Ok(Horizontal),
             'F' => Ok(BelowRight),
             '7' => Ok(BelowLeft),
             'L' => Ok(AboveRight),
@@ -270,9 +266,11 @@ impl TryFrom<char> for CornerTrace {
     }
 }
 
-impl Display for CornerTrace {
+impl Display for Trace {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let c = match self {
+            Self::Vertical => '|',
+            Self::Horizontal => '-',
             Self::BelowRight => 'F',
             Self::BelowLeft => '7',
             Self::AboveRight => 'L',
@@ -287,13 +285,13 @@ impl Cell {
     fn microseconds_to_print(&self) -> Option<u8> {
         match self {
             Self::Obstruction => None,
-            Self::DamagedTrace => None,
-            Self::VerticalTrace => Some(2),
-            Self::HorizontalTrace => Some(3),
-            Self::CornerTrace(CornerTrace::BelowRight) => Some(5),
-            Self::CornerTrace(CornerTrace::BelowLeft) => Some(7),
-            Self::CornerTrace(CornerTrace::AboveRight) => Some(11),
-            Self::CornerTrace(CornerTrace::AboveLeft) => Some(13),
+            Self::Damaged => None,
+            Self::Trace(Trace::Vertical) => Some(2),
+            Self::Trace(Trace::Horizontal) => Some(3),
+            Self::Trace(Trace::BelowRight) => Some(5),
+            Self::Trace(Trace::BelowLeft) => Some(7),
+            Self::Trace(Trace::AboveRight) => Some(11),
+            Self::Trace(Trace::AboveLeft) => Some(13),
         }
     }
 }
@@ -318,6 +316,8 @@ mod tests {
     #[test]
     fn part2_example() {
         let input = include_str!("../../data/examples/2026/09/1.txt");
-        assert_eq!(0, part2(input));
+        assert_eq!(662985, part2(input));
+        let input = include_str!("../../data/examples/2026/09/3.txt");
+        assert_eq!(2663193, part2(input));
     }
 }

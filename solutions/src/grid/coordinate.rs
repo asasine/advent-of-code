@@ -1,4 +1,4 @@
-use super::{Direction, Rectangle, Step};
+use super::{Direction, Four, Rectangle, Step};
 use core::fmt;
 use thiserror::Error;
 
@@ -76,26 +76,26 @@ impl Coordinate {
     /// The von Neumann neighborhood is the four cells adjacent to a cell along the cardinal directions.
     ///
     /// See [`Direction`] for the directions.
-    pub fn von_neumann(&self) -> [Option<Coordinate>; 4] {
-        [
-            self.try_move(Direction::Up),
-            self.try_move(Direction::Right),
-            self.try_move(Direction::Down),
-            self.try_move(Direction::Left),
-        ]
+    pub fn von_neumann(&self) -> Four<Option<Coordinate>> {
+        Four {
+            up: self.try_move(Direction::Up),
+            right: self.try_move(Direction::Right),
+            down: self.try_move(Direction::Down),
+            left: self.try_move(Direction::Left),
+        }
     }
 
     /// Get the von Neumann neighborhood of a coordinate, staying within the rectangle.
     /// The returned array starts with [`Direction::Up`] and goes clockwise.
     ///
     /// See [`Self::von_neumann`] for a version that does not stay within a rectangle.
-    pub fn von_neumann_within(&self, extents: Rectangle) -> [Option<Coordinate>; 4] {
-        [
-            self.try_move_within(Direction::Up, extents),
-            self.try_move_within(Direction::Right, extents),
-            self.try_move_within(Direction::Down, extents),
-            self.try_move_within(Direction::Left, extents),
-        ]
+    pub fn von_neumann_within(&self, extents: Rectangle) -> Four<Option<Coordinate>> {
+        Four {
+            up: self.try_move_within(Direction::Up, extents),
+            right: self.try_move_within(Direction::Right, extents),
+            down: self.try_move_within(Direction::Down, extents),
+            left: self.try_move_within(Direction::Left, extents),
+        }
     }
 
     /// Get the Moore neighborhood of a coordinate. The returned array starts with [`Direction::Up`] and goes clockwise.
@@ -267,10 +267,15 @@ mod tests {
         let c = Coordinate { x: 1, y: 1 };
 
         let neighbors = c.von_neumann();
-        assert_eq!(neighbors[0], Some(Coordinate { x: 1, y: 0 }));
-        assert_eq!(neighbors[1], Some(Coordinate { x: 2, y: 1 }));
-        assert_eq!(neighbors[2], Some(Coordinate { x: 1, y: 2 }));
-        assert_eq!(neighbors[3], Some(Coordinate { x: 0, y: 1 }));
+        assert_eq!(
+            neighbors,
+            Four {
+                up: Some(Coordinate { x: 1, y: 0 }),
+                right: Some(Coordinate { x: 2, y: 1 }),
+                down: Some(Coordinate { x: 1, y: 2 }),
+                left: Some(Coordinate { x: 0, y: 1 }),
+            }
+        );
     }
 
     #[test]
@@ -282,10 +287,15 @@ mod tests {
 
         let c = Coordinate { x: 2, y: 2 };
         let neighbors = c.von_neumann_within(rect);
-        assert_eq!(neighbors[0], Some(Coordinate { x: 2, y: 1 }));
-        assert_eq!(neighbors[1], None);
-        assert_eq!(neighbors[2], None);
-        assert_eq!(neighbors[3], Some(Coordinate { x: 1, y: 2 }));
+        assert_eq!(
+            neighbors,
+            Four {
+                up: Some(Coordinate { x: 2, y: 1 }),
+                right: None,
+                down: None,
+                left: Some(Coordinate { x: 1, y: 2 }),
+            }
+        );
     }
 
     #[test]

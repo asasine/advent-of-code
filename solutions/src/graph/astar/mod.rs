@@ -1,6 +1,6 @@
 use crate::graph::{Graph, OutEdges, Vertices};
 use core::{cmp::Reverse, hash::Hash, ops::ControlFlow};
-use std::collections::{HashMap, binary_heap::BinaryHeap};
+use std::collections::{HashMap, HashSet, binary_heap::BinaryHeap, hash_map::Entry};
 
 mod visitor;
 
@@ -17,6 +17,7 @@ pub use visitor::{
 /// [`OutEdges::adjacent_vertices`]. Vertex state is initialized lazily without invoking
 /// [`Visitor::vertex_initialized`]. The output contains only discovered vertices, with directly
 /// accessible [`VertexProperties`].
+/// The discovered-state map is returned directly, without rebuilding it at completion.
 /// Use [`search_all`] to initialize all enumerated vertices before traversal, ensuring
 /// all vertices are encountered.
 ///
@@ -36,20 +37,7 @@ where
 {
     let mut searcher = Searcher::new(h, w, visitor);
     let _ = searcher.run(start, graph);
-    Output {
-        vertices: searcher
-            .output
-            .vertices
-            .into_iter()
-            .map(|(vertex, state)| {
-                let VertexState::Discovered(properties) = state else {
-                    unreachable!("search must not contain undiscovered vertices");
-                };
-
-                (vertex, properties)
-            })
-            .collect(),
-    }
+    searcher.output
 }
 
 /// Runs A* after initializing every vertex returned by [`Vertices::vertices`].
@@ -73,11 +61,26 @@ where
 {
     let mut searcher = Searcher::new(h, w, visitor);
     let _ = searcher.run_all(start, graph);
-    searcher.output
+    Output {
+        vertices: searcher
+            .output
+            .vertices
+            .into_iter()
+            .map(|(vertex, properties)| (vertex, VertexState::Discovered(properties)))
+            .chain(
+                searcher
+                    .undiscovered
+                    .into_iter()
+                    .map(|vertex| (vertex, VertexState::Undiscovered)),
+            )
+            .collect(),
+    }
 }
 
 struct Searcher<V, H, W, Vis> {
-    output: AllOutput<V>,
+    output: Output<V>,
+    /// Enumerated vertices not yet discovered; stays empty for implicit search.
+    undiscovered: HashSet<V>,
     queue: BinaryHeap<Reverse<QueueEntry<V, usize>>>,
     h: H,
     w: W,
@@ -96,6 +99,7 @@ where
             output: Output {
                 vertices: HashMap::new(),
             },
+            undiscovered: HashSet::new(),
             queue: BinaryHeap::new(),
             h,
             w,
@@ -108,10 +112,7 @@ where
         G: Graph<Vertex = V> + Vertices + OutEdges,
     {
         for vertex in graph.vertices() {
-            self.output
-                .vertices
-                .entry(vertex.clone())
-                .or_insert(VertexState::Undiscovered);
+            self.undiscovered.insert(vertex.clone());
 
             self.visitor.vertex_initialized(&vertex)?;
         }
@@ -126,8 +127,9 @@ where
         self.discover_start(start)?;
         while let Some(Reverse(QueueEntry { entry: source, .. })) = self.queue.pop() {
             self.visitor.examine_vertex(&source)?;
+            let distance = self.output.vertices[&source].distance;
             for target in graph.adjacent_vertices(&source) {
-                self.examine_edge(&source, target)?;
+                self.examine_edge(&source, target, distance)?;
             }
 
             self.finish(&source)?;
@@ -138,28 +140,24 @@ where
 
     fn discover_start(&mut self, start: V) -> ControlFlow<()> {
         let cost = (self.h)(&start);
+        self.undiscovered.remove(&start);
         self.output.vertices.insert(
             start.clone(),
-            VertexState::Discovered(VertexProperties {
+            VertexProperties {
                 predecessor: start.clone(),
                 distance: 0,
                 cost,
                 status: SearchStatus::Pending,
-            }),
+            },
         );
 
         self.enqueue(start.clone(), cost);
         self.visitor.vertex_discovered(&start)
     }
 
-    fn examine_edge(&mut self, source: &V, target: V) -> ControlFlow<()> {
+    fn examine_edge(&mut self, source: &V, target: V, distance: usize) -> ControlFlow<()> {
         self.visitor.examine_edge((source, &target))?;
-        let VertexState::Discovered(properties) = &self.output.vertices[source] else {
-            unreachable!("An examined source must have been discovered");
-        };
-
-        let distance = properties
-            .distance
+        let distance = distance
             .checked_add((self.w)((source, &target)))
             .expect("A* path distance overflow");
 
@@ -167,30 +165,36 @@ where
     }
 
     fn relax(&mut self, source: &V, target: V, distance: usize) -> ControlFlow<()> {
-        let previous_status = match self.output.vertices.get(&target) {
-            Some(VertexState::Discovered(properties)) => {
+        let entry = self.output.vertices.entry(target);
+        let previous_status = match &entry {
+            Entry::Occupied(entry) => {
+                let properties = entry.get();
                 if distance >= properties.distance {
-                    return self.visitor.edge_not_relaxed((source, &target));
+                    return self.visitor.edge_not_relaxed((source, entry.key()));
                 }
 
                 Some(properties.status)
             }
-            Some(VertexState::Undiscovered) | None => None,
+            Entry::Vacant(_) => None,
         };
 
         let cost = distance
-            .checked_add((self.h)(&target))
+            .checked_add((self.h)(entry.key()))
             .expect("A* estimated total cost overflow");
 
-        self.output.vertices.insert(
-            target.clone(),
-            VertexState::Discovered(VertexProperties {
+        let target = entry
+            .insert_entry(VertexProperties {
                 predecessor: source.clone(),
                 distance,
                 cost,
                 status: SearchStatus::Pending,
-            }),
-        );
+            })
+            .key()
+            .clone();
+
+        if previous_status.is_none() {
+            self.undiscovered.remove(&target);
+        }
 
         self.visitor.edge_relaxed((source, &target))?;
         match previous_status {
@@ -211,11 +215,11 @@ where
     }
 
     fn finish(&mut self, vertex: &V) -> ControlFlow<()> {
-        let Some(VertexState::Discovered(properties)) = self.output.vertices.get_mut(vertex) else {
-            unreachable!("A finished vertex must have been discovered");
-        };
-
-        properties.status = SearchStatus::Expanded;
+        self.output
+            .vertices
+            .get_mut(vertex)
+            .expect("A finished vertex must have been discovered")
+            .status = SearchStatus::Expanded;
         self.visitor.vertex_finished(vertex)
     }
 }
@@ -538,6 +542,7 @@ mod tests {
         struct TrackedVertex<'a> {
             id: usize,
             clones: &'a Cell<usize>,
+            hashes: &'a Cell<usize>,
         }
 
         impl Clone for TrackedVertex<'_> {
@@ -546,6 +551,7 @@ mod tests {
                 Self {
                     id: self.id,
                     clones: self.clones,
+                    hashes: self.hashes,
                 }
             }
         }
@@ -560,29 +566,95 @@ mod tests {
 
         impl Hash for TrackedVertex<'_> {
             fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+                self.hashes.set(self.hashes.get() + 1);
                 self.id.hash(state);
             }
         }
 
         let clones = Cell::new(0);
+        let hashes = Cell::new(0);
         let vertex = |id| TrackedVertex {
             id,
             clones: &clones,
+            hashes: &hashes,
         };
         let mut searcher = Searcher::new(|_: &TrackedVertex<'_>| 0, |_| 1, ());
         assert!(searcher.discover_start(vertex(0)).is_continue());
 
         clones.set(0);
-        assert!(searcher.examine_edge(&vertex(0), vertex(0)).is_continue());
+        hashes.set(0);
+        assert!(
+            searcher
+                .examine_edge(&vertex(0), vertex(0), 0)
+                .is_continue()
+        );
         assert_eq!(clones.get(), 0, "Rejected targets must not be cloned");
+        assert_eq!(hashes.get(), 1, "Rejected targets need only one lookup");
 
-        assert!(searcher.examine_edge(&vertex(0), vertex(1)).is_continue());
+        hashes.set(0);
+        assert!(
+            searcher
+                .examine_edge(&vertex(0), vertex(1), 0)
+                .is_continue()
+        );
+        assert_eq!(hashes.get(), 1, "Discovery must reuse the target lookup");
         assert_eq!(
             clones.get(),
             2,
             "Discovery needs only a predecessor clone and a target shared by the map and queue"
         );
-        assert_eq!(reached(&searcher.output, &vertex(1)).distance, 1);
+        assert_eq!(searcher.output.vertices[&vertex(1)].distance, 1);
+
+        hashes.set(0);
+        assert!(searcher.relax(&vertex(0), vertex(1), 0).is_continue());
+        assert_eq!(hashes.get(), 1, "Improvement must reuse the target lookup");
+    }
+
+    #[test]
+    fn source_distance_is_looked_up_once_per_expansion() {
+        use core::cell::Cell;
+
+        #[derive(Clone, PartialEq, Eq)]
+        struct Vertex<'a> {
+            id: usize,
+            source_hashes: &'a Cell<usize>,
+        }
+
+        impl Hash for Vertex<'_> {
+            fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+                if self.id == 0 {
+                    self.source_hashes.set(self.source_hashes.get() + 1);
+                }
+                self.id.hash(state);
+            }
+        }
+
+        let source_hashes = Cell::new(0);
+        let vertex = |id| Vertex {
+            id,
+            source_hashes: &source_hashes,
+        };
+        let graph = EdgeList::new((1..=3).map(|id| (vertex(0), vertex(id))));
+        let mut searcher = Searcher::new(|_: &Vertex<'_>| 0, |_| 1, ());
+        searcher.output.vertices.reserve(4);
+        source_hashes.set(0);
+
+        assert!(searcher.run(vertex(0), graph).is_continue());
+        assert_eq!(
+            source_hashes.get(),
+            3,
+            "The source is hashed only for discovery, expansion, and finishing"
+        );
+
+        let graph = EdgeList::new([(vertex(0), vertex(1))]);
+        source_hashes.set(0);
+        let output = search(vertex(0), graph, |_| 0, |_| 1, ());
+        assert_eq!(output.vertices.len(), 2);
+        assert_eq!(
+            source_hashes.get(),
+            3,
+            "Returning implicit output must not hash the source again"
+        );
     }
 
     #[test]

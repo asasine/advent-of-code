@@ -9,7 +9,10 @@ use std::{
 };
 
 use itertools::Itertools;
-use solutions::grid::{Coordinate, Grid};
+use solutions::{
+    grid::{Coordinate, Grid},
+    iter::IteratorExt,
+};
 use tracing::instrument;
 
 #[instrument(skip(input), level = "debug")]
@@ -71,7 +74,7 @@ impl Region {
 
     /// Calculates the perimeter of the region, or the number of plots on the edge of the region.
     fn perimeter(&self) -> usize {
-        self.neighbors().map(|(_, n)| 4 - n).sum()
+        self.neighbors().pluck1().map(|n| 4 - n).sum()
     }
 
     /// Calculates the number of sides of the region.

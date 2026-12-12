@@ -89,8 +89,8 @@ impl<V: Clone + PartialEq> OutEdges for EdgeList<V> {
     fn adjacent_vertices(&self, source: &V) -> impl IntoIterator<Item = V> {
         self.edges
             .iter()
-            .filter(move |(from, _)| from == source)
-            .map(|(_, target)| target.clone())
+            .filter_map(move |(from, to)| (from == source).then_some(to))
+            .cloned()
     }
 }
 

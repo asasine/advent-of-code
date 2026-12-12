@@ -2,13 +2,16 @@
 //!
 //! https://adventofcode.com/2026/day/10
 
-use core::{fmt::Display, hash::Hash, str::FromStr};
+use core::{fmt::Display, str::FromStr};
 use derive::ParseChar;
+use itertools::Itertools;
 use solutions::{
     graph::{Graph, OutEdges, astar, bfs},
-    grid::{Coordinate, Direction, Grid},
+    grid::{Coordinate, Four, Grid},
+    iter::IteratorExt,
+    num::mixed_radix::{self, MixedRadix},
 };
-use std::{collections::HashMap, rc::Rc};
+use std::collections::HashMap;
 use tracing::{debug, instrument};
 
 #[instrument(skip(input), level = "debug")]
@@ -69,13 +72,139 @@ impl OutEdges for MazeGraph<'_> {
     }
 }
 
+/// Precomputed movement and shelter distance for one cell in a robot's maze.
+struct RobotCell {
+    /// Local destination indices; blocked directions lead back to this cell.
+    ///
+    /// Index into [`RobotMaze::cells`].
+    next: Four<usize>,
+    distance_to_shelter: usize,
+}
+
+/// Reachable cells for one robot, addressed by local indices.
+struct RobotMaze {
+    cells: Vec<RobotCell>,
+}
+
+/// A compact graph vertex representing one local cell index per robot.
+///
+/// The underlying integer identifies all robots' positions simultaneously.
+/// When used with [`RobotPositionSpace`], multiple indices are returned, each of
+/// which can index one [`RobotMaze::cells`]. The graph stores `&[RobotMaze]`,
+/// and so one value can index all of the robots' positions.
+///
+/// A graph edge applies one shared direction to all robots and encodes their
+/// resulting positions, which may have a very different integer value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+struct RobotPositions(mixed_radix::Value);
+
+/// Packs and unpacks joint robot positions without allocating per vertex.
+///
+/// Each robot contributes one digit, in maze order. Its radix is the number of
+/// cells reachable from its shelter, found by BFS before the joint search.
+///
+/// For two robots with 100 and 50 cells, the value is `a + 100 * b`. Values 0-99
+/// cover robot 0's positions while robot 1 stays at index 0; values 100-199 do
+/// the same with robot 1 at index 1. Value 307 represents positions `(7, 3)`,
+/// not a sequence of 307 movements.
+///
+/// Capacity is the product of the cell counts and must fit in [`usize`], checked
+/// at construction. Shared movement may leave many of these arrangements
+/// unreachable; A* only stores the ones it encounters.
+///
+/// Decoding yields one [`RobotMaze::cells`] index per robot in [`RobotGraph::mazes`].
+/// [`RobotGraph`] borrows this position space and the slice of [`RobotMaze`], then
+/// zips the decoded indices with the mazes. Each index then selects one [`RobotCell`]
+/// from [`RobotMaze::cells`], which provides the precomputed next destinations and
+/// the current distance to its isolated shelter.
+struct RobotPositionSpace(MixedRadix);
+
+impl RobotPositionSpace {
+    /// Uses each maze's cell count as the radix for that robot's position.
+    fn new(mazes: &[RobotMaze]) -> Self {
+        Self(MixedRadix::new(mazes.iter().map(|maze| maze.cells.len())))
+    }
+
+    /// Packs one local cell index per robot, in maze order.
+    fn positions(&self, indices: impl IntoIterator<Item = usize>) -> RobotPositions {
+        RobotPositions(self.0.encode(indices))
+    }
+
+    /// Packs the four movement destinations together, consuming each robot once.
+    fn neighbors(&self, indices: impl IntoIterator<Item = Four<usize>>) -> Four<RobotPositions> {
+        self.0
+            .encode_many(indices.into_iter().map(Four::into_clockwise))
+            .map(RobotPositions)
+            .into()
+    }
+
+    /// Yields local cell indices in the same maze order.
+    fn indices(&self, positions: RobotPositions) -> impl Iterator<Item = usize> + '_ {
+        self.0.decode(positions.0)
+    }
+}
+
+/// Implicit graph whose edges apply one shared movement instruction to every robot.
+///
+/// Maze tables and the position space are borrowed rather than stored in each vertex.
+#[derive(Clone, Copy)]
+struct RobotGraph<'a> {
+    /// Each robot and its reachable cells.
+    mazes: &'a [RobotMaze],
+    position_space: &'a RobotPositionSpace,
+}
+
+impl RobotGraph<'_> {
+    /// Shared movement needs at least as many steps as the slowest robot does alone.
+    fn h(&self, vertex: RobotPositions) -> usize {
+        self.cells(vertex)
+            .map(|cell| cell.distance_to_shelter)
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Get the cells for each robot indicated in `positions`.
+    fn cells(&self, positions: RobotPositions) -> impl Iterator<Item = &RobotCell> {
+        self.mazes
+            .iter()
+            .zip(self.position_space.indices(positions))
+            .map(|(maze, index)| maze.cells.get(index).unwrap())
+    }
+}
+
+impl Graph for RobotGraph<'_> {
+    type Vertex = RobotPositions;
+    type Edge = (RobotPositions, RobotPositions);
+}
+
+impl OutEdges for RobotGraph<'_> {
+    fn out_edges(&self, source: &Self::Vertex) -> impl IntoIterator<Item = Self::Edge> {
+        self.adjacent_vertices(source)
+            .into_iter()
+            .map(|target| (*source, target))
+    }
+
+    fn source(&self, edge: &Self::Edge) -> Self::Vertex {
+        edge.0
+    }
+
+    fn target(&self, edge: &Self::Edge) -> Self::Vertex {
+        edge.1
+    }
+
+    fn adjacent_vertices(&self, source: &Self::Vertex) -> impl IntoIterator<Item = Self::Vertex> {
+        self.position_space
+            .neighbors(self.cells(*source).map(|cell| cell.next))
+    }
+}
+
 impl Region {
     /// The minimum number of instructions for all [`Cell::Robot`] to move to a [`Cell::Shelter`].
     fn find_minimum_instructions(&self) -> usize {
         // this probably isn't exactly correct since the shortest SUM may involve an individual
         // robot taking a sub-optimal path
         self.find_robots()
-            .map(|(_, c)| c)
+            .pluck1()
             .map(|c| self.find_minimum_instructions_for(c))
             .sum()
     }
@@ -118,149 +247,55 @@ impl Region {
         .collect()
     }
 
+    /// Uses A* over joint robot positions, guided by precomputed maze distances.
     fn find_group_minimum_instructions(&self) -> usize {
-        // graph over vertices of all robot positions (tuple), with up to four edges (movement directions)
-        #[derive(Debug, Clone, Copy)]
-        struct Robot {
-            id: usize,
-            coordinate: Coordinate,
-            distance_to_shelter: usize,
-        }
-
-        impl PartialEq for Robot {
-            fn eq(&self, other: &Self) -> bool {
-                self.id == other.id && self.coordinate == other.coordinate
-            }
-        }
-
-        impl Eq for Robot {}
-
-        impl Hash for Robot {
-            fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
-                self.id.hash(state);
-                self.coordinate.hash(state);
-            }
-        }
-
-        #[derive(Debug, Clone, PartialEq, Eq, Hash)]
-        struct Vertex {
-            cells: Rc<[Robot]>,
-        }
-
-        impl Vertex {
-            fn h(&self) -> usize {
-                self.cells
-                    .iter()
-                    .map(|r| r.distance_to_shelter)
-                    .max()
-                    .unwrap_or(0)
-            }
-        }
-
-        impl FromIterator<Robot> for Vertex {
-            fn from_iter<I: IntoIterator<Item = Robot>>(iter: I) -> Self {
-                Self {
-                    cells: iter.into_iter().collect(),
-                }
-            }
-        }
-
-        struct RobotGraph<'a> {
-            grid: &'a Grid<Cell>,
-            distances: &'a [HashMap<Coordinate, usize>],
-        }
-
-        impl Graph for RobotGraph<'_> {
-            type Vertex = Vertex;
-            type Edge = (Vertex, Vertex);
-        }
-
-        impl OutEdges for RobotGraph<'_> {
-            fn out_edges(&self, source: &Vertex) -> impl IntoIterator<Item = (Vertex, Vertex)> {
-                self.adjacent_vertices(source)
-                    .into_iter()
-                    .map(|target| (source.clone(), target))
-            }
-
-            fn source(&self, edge: &(Vertex, Vertex)) -> Vertex {
-                edge.0.clone()
-            }
-
-            fn target(&self, edge: &(Vertex, Vertex)) -> Vertex {
-                edge.1.clone()
-            }
-
-            fn adjacent_vertices(&self, source: &Vertex) -> impl IntoIterator<Item = Vertex> {
-                Direction::ALL.into_iter().map(|direction| {
-                    source
-                        .cells
-                        .iter()
-                        .map(|r| {
-                            let next = r.coordinate.try_move(direction);
-                            let next = if let Some(next) = next
-                                && let Some(&Cell::Path | &Cell::Shelter | &Cell::Robot) =
-                                    self.grid.get(next)
-                            {
-                                next
-                            } else {
-                                r.coordinate
-                            };
-
-                            Robot {
-                                id: r.id,
-                                coordinate: next,
-                                distance_to_shelter: self.distances[r.id][&next],
-                            }
-                        })
-                        .collect()
-                })
-            }
-        }
-
-        /// Whether `vertex` is the goal and the search can stop early.
-        fn is_goal(grid: &Grid<Cell>, vertex: &Vertex) -> bool {
-            vertex
-                .cells
-                .iter()
-                .map(|r| grid.get(r.coordinate))
-                .all(|cell| matches!(cell, Some(&Cell::Shelter)))
-        }
-
         // Each robot and its row-order-paired shelter occupy an isolated maze.
-        let distances: Vec<_> = self
-            .find_shelters()
-            .map(|(_, shelter)| self.distances_to_shelter(shelter))
-            .collect();
-        let source: Vertex = self
+        let (mazes, source, goal): (Vec<_>, Vec<_>, Vec<_>) = self
             .find_robots()
-            .map(|(id, coordinate)| Robot {
-                id,
-                coordinate,
-                distance_to_shelter: *distances[id].get(&coordinate).expect("No path"),
-            })
-            .collect();
+            .pluck1()
+            .zip(self.find_shelters().pluck1())
+            .map(|(robot, shelter)| {
+                let distances = self.distances_to_shelter(shelter);
+                let coordinates: Vec<_> = distances.keys().copied().collect();
+                let indices: HashMap<_, _> =
+                    coordinates.iter().copied().enumerate().flip().collect();
 
-        let mut goal_vertex = None;
+                let cells = coordinates
+                    .into_iter()
+                    .enumerate()
+                    .map(|(index, coordinate)| RobotCell {
+                        next: Four::from_fn(|direction| {
+                            coordinate
+                                .try_move(direction)
+                                .and_then(|next| indices.get(&next).copied())
+                                .unwrap_or(index)
+                        }),
+                        distance_to_shelter: distances[&coordinate],
+                    })
+                    .collect();
+
+                let source = *indices.get(&robot).expect("No path");
+                let goal = indices[&shelter];
+                (RobotMaze { cells }, source, goal)
+            })
+            .multiunzip();
+
+        let position_space = RobotPositionSpace::new(&mazes);
+        let source = position_space.positions(source);
+        let goal = position_space.positions(goal);
+        let graph = RobotGraph {
+            mazes: &mazes,
+            position_space: &position_space,
+        };
         let output = astar::search(
             source,
-            RobotGraph {
-                grid: &self.0,
-                distances: &distances,
-            },
-            Vertex::h,
+            graph,
+            |&vertex| graph.h(vertex),
             |_| 1,
-            astar::on_examine_vertex(|vertex: &Vertex| {
-                if is_goal(&self.0, vertex) {
-                    goal_vertex = Some(vertex.clone());
-                    true
-                } else {
-                    false
-                }
-            }),
+            astar::on_examine_vertex(|&vertex| vertex == goal),
         );
 
-        let goal_vertex = goal_vertex.expect("No path");
-        output.vertices[&goal_vertex].distance
+        output.vertices.get(&goal).expect("No path").distance
     }
 
     /// Find all robots, with an identifier for their sort order.
@@ -391,6 +426,69 @@ mod tests {
         let region: Region = "########\n#@S#@.S#\n########".parse().unwrap();
 
         assert_eq!(region.find_group_minimum_instructions(), 2);
+    }
+
+    #[test]
+    fn robot_graph_encodes_joint_moves_and_heuristics() {
+        let mazes = [
+            RobotMaze {
+                cells: [(1, [0, 1, 0, 0]), (0, [1, 1, 1, 0])]
+                    .map(|(distance_to_shelter, next)| RobotCell {
+                        next: next.into(),
+                        distance_to_shelter,
+                    })
+                    .into(),
+            },
+            RobotMaze {
+                cells: [(2, [0, 0, 1, 0]), (1, [0, 1, 2, 1]), (0, [1, 2, 2, 2])]
+                    .map(|(distance_to_shelter, next)| RobotCell {
+                        next: next.into(),
+                        distance_to_shelter,
+                    })
+                    .into(),
+            },
+        ];
+        let position_space = RobotPositionSpace::new(&mazes);
+        let graph = RobotGraph {
+            mazes: &mazes,
+            position_space: &position_space,
+        };
+
+        for (positions, neighbors, heuristic) in [
+            ([0, 0], [[0, 0], [1, 0], [0, 1], [0, 0]], 2),
+            ([1, 0], [[1, 0], [1, 0], [1, 1], [0, 0]], 2),
+            ([0, 1], [[0, 0], [1, 1], [0, 2], [0, 1]], 1),
+            ([1, 1], [[1, 0], [1, 1], [1, 2], [0, 1]], 1),
+            ([0, 2], [[0, 1], [1, 2], [0, 2], [0, 2]], 1),
+            ([1, 2], [[1, 1], [1, 2], [1, 2], [0, 2]], 0),
+        ] {
+            let vertex = position_space.positions(positions);
+            assert_eq!(
+                graph
+                    .adjacent_vertices(&vertex)
+                    .into_iter()
+                    .collect::<Vec<_>>(),
+                neighbors.map(|positions| position_space.positions(positions)),
+                "Neighbors of robot positions {positions:?}"
+            );
+            assert_eq!(
+                graph.h(vertex),
+                heuristic,
+                "Heuristic of robot positions {positions:?}"
+            );
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "Mixed-radix capacity overflow")]
+    fn group_minimum_instructions_rejects_encoding_overflow() {
+        let count = usize::BITS as usize;
+        let border = "#".repeat(4 * count + 1);
+        let region: Region = format!("{border}\n#{}\n{border}", "@.S#".repeat(count))
+            .parse()
+            .unwrap();
+
+        region.find_group_minimum_instructions();
     }
 
     #[test]

@@ -487,6 +487,53 @@ pub trait IteratorExt: Iterator {
     {
         self.fold(T::default(), |acc, x| acc * radix + x)
     }
+
+    /// Pluck the 0th element from an iterator of tuples.
+    ///
+    /// ```
+    /// use solutions::iter::IteratorExt;
+    /// let a: [(u8, u32); _] = [(0, 10), (1, 11), (2, 12)];
+    /// let plucked: Vec<_> = a.into_iter().pluck0().collect();
+    /// assert_eq!(plucked, vec![0, 1, 2]);
+    /// ```
+    fn pluck0<T0, T1>(self) -> impl Iterator<Item = T0>
+    where
+        Self: Iterator<Item = (T0, T1)> + Sized,
+    {
+        self.map(|(t0, _)| t0)
+    }
+
+    /// Pluck the 1st element from an iterator of tuples.
+    ///
+    /// ```
+    /// use solutions::iter::IteratorExt;
+    /// let a: [(u8, u32); _] = [(0, 10), (1, 11), (2, 12)];
+    /// let plucked: Vec<_> = a.into_iter().pluck1().collect();
+    /// assert_eq!(plucked, vec![10, 11, 12]);
+    /// ```
+    fn pluck1<T0, T1>(self) -> impl Iterator<Item = T1>
+    where
+        Self: Iterator<Item = (T0, T1)> + Sized,
+    {
+        self.map(|(_, t1)| t1)
+    }
+
+    /// Flip the order of elements in an iterator of tuples.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use solutions::iter::IteratorExt;
+    /// let a: [(u8, u32); _] = [(0, 10), (1, 11), (2, 12)];
+    /// let flipped: Vec<_> = a.into_iter().flip().collect();
+    /// assert_eq!(flipped, vec![(10, 0), (11, 1), (12, 2)]);
+    /// ```
+    fn flip<T1, T2>(self) -> impl Iterator<Item = (T2, T1)>
+    where
+        Self: Iterator<Item = (T1, T2)> + Sized,
+    {
+        self.map(|(t1, t2)| (t2, t1))
+    }
 }
 
 impl<T> IteratorExt for T where T: Iterator + ?Sized {}

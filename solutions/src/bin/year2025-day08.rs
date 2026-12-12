@@ -5,6 +5,7 @@
 use core::str::FromStr;
 use itertools::Itertools;
 use nalgebra::Point3;
+use solutions::iter::IteratorExt;
 use std::collections::{HashMap, HashSet};
 use tracing::{instrument, trace};
 
@@ -138,7 +139,8 @@ fn run(input: &str, until: Until) -> RunResult {
         .sorted_unstable_by(|a, b| a.1.len().cmp(&b.1.len()).reverse())
         .take(3)
         .inspect(|(i, circuit)| trace!(i, len = circuit.len(), "final circuit"))
-        .map(|(_, circuit)| circuit.len())
+        .pluck1()
+        .map(|circuit| circuit.len())
         .product();
 
     RunResult { product, last_two }

@@ -5,7 +5,10 @@
 use core::fmt;
 use std::str::FromStr;
 
-use solutions::grid::{Coordinate, Direction, Grid};
+use solutions::{
+    grid::{Coordinate, Direction, Grid},
+    iter::IteratorExt,
+};
 use tracing::{debug, instrument, trace};
 
 #[instrument(skip(input), level = "debug")]
@@ -256,7 +259,7 @@ impl Warehouse {
 
     /// The sum of all GPS coordinates of all boxes in the warehouse.
     fn sum_box_gps(&self) -> usize {
-        self.grid.gps_coordinates().map(|(_, gps)| gps).sum()
+        self.grid.gps_coordinates().pluck1().sum()
     }
 
     fn into_part2(self) -> Self {

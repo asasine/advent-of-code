@@ -2,7 +2,7 @@
 //!
 //! https://adventofcode.com/2025/day/12
 
-use solutions::grid::Grid;
+use solutions::{grid::Grid, iter::IteratorExt};
 use tracing::{instrument, trace};
 
 #[instrument(skip(input), level = "debug")]
@@ -87,7 +87,8 @@ impl Present {
     fn count_occupied(&self) -> usize {
         self.grid
             .enumerate()
-            .filter(|(_, cell)| **cell == Cell::Occupied)
+            .pluck1()
+            .filter(|cell| **cell == Cell::Occupied)
             .count()
     }
 }

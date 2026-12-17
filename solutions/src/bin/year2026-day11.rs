@@ -33,29 +33,23 @@ fn part2(input: &str) -> usize {
 
     for instruction in instructions.iter().rev() {
         trace!("{}", instruction);
-        let mut this = Vec::new();
-        for input in next {
-            let inputs = instruction.inputs_for(input);
-            this.extend(inputs);
-        }
-
-        this.sort_unstable_by_key(|r| r.start);
-        next = this
+        let this = next
             .into_iter()
-            .fold(Vec::<RangeInclusive<i64>>::new(), |mut acc, next| {
-                match acc.peek_mut() {
-                    Some(mut last) => {
-                        if last.last >= next.start - 1 {
-                            last.last = last.last.max(next.last);
-                        } else {
-                            acc.push(next);
-                        }
-                    }
-                    None => acc.push(next),
-                };
+            .flat_map(|input| instruction.inputs_for(input))
+            .sorted_unstable_by_key(|r| r.start)
+            .coalesce(|last, next| {
+                if last.last >= next.start - 1 {
+                    Ok(RangeInclusive {
+                        start: last.start,
+                        last: last.last.max(next.last),
+                    })
+                } else {
+                    Err((last, next))
+                }
+            })
+            .collect::<Vec<_>>();
 
-                acc
-            });
+        next = this;
 
         trace!(
             "Found {} input ranges, {} values",

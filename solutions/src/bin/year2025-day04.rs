@@ -2,8 +2,7 @@
 //!
 //! https://adventofcode.com/2025/day/4
 
-use core::fmt::Display;
-
+use derive::ParseChar;
 use itertools::Itertools;
 use solutions::grid::{Coordinate, Grid};
 use tracing::{debug, instrument, trace};
@@ -76,31 +75,12 @@ fn count_neighborhood_rolls(grid: &Grid<Cell>, coordinate: &Coordinate) -> usize
         .count()
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, ParseChar)]
 enum Cell {
+    #[char('.')]
     Empty,
+    #[char('@')]
     RollOfPaper,
-}
-
-impl Display for Cell {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
-        match self {
-            Cell::Empty => write!(f, "."),
-            Cell::RollOfPaper => write!(f, "@"),
-        }
-    }
-}
-
-impl TryFrom<char> for Cell {
-    type Error = String;
-
-    fn try_from(value: char) -> Result<Self, Self::Error> {
-        match value {
-            '.' => Ok(Cell::Empty),
-            '@' => Ok(Cell::RollOfPaper),
-            c => Err(format!("invalid cell character: {}", c)),
-        }
-    }
 }
 
 #[cfg(test)]

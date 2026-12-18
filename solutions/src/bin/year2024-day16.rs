@@ -8,6 +8,7 @@ use std::{
     str::FromStr,
 };
 
+use derive::ParseChar;
 use itertools::Itertools;
 use solutions::grid::{Coordinate, Direction, Grid};
 use tracing::{debug, instrument};
@@ -43,35 +44,16 @@ fn main() {
     solutions::main(part1, part2)
 }
 
+#[derive(ParseChar)]
 enum Cell {
+    #[char('S')]
     Start,
+    #[char('E')]
     End,
+    #[char('#')]
     Wall,
+    #[char('.')]
     Open,
-}
-
-impl TryFrom<char> for Cell {
-    type Error = char;
-    fn try_from(value: char) -> Result<Self, Self::Error> {
-        match value {
-            'S' => Ok(Self::Start),
-            'E' => Ok(Self::End),
-            '#' => Ok(Self::Wall),
-            '.' => Ok(Self::Open),
-            _ => Err(value),
-        }
-    }
-}
-
-impl fmt::Display for Cell {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Self::Start => write!(f, "S"),
-            Self::End => write!(f, "E"),
-            Self::Wall => write!(f, "#"),
-            Self::Open => write!(f, "."),
-        }
-    }
 }
 
 struct Maze(Grid<Cell>);

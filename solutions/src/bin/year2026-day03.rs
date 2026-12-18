@@ -2,6 +2,7 @@
 //!
 //! https://adventofcode.com/2026/day/3
 
+use derive::ParseChar;
 use itertools::Itertools;
 use solutions::grid::{Coordinate, Grid};
 use std::fmt::Display;
@@ -116,46 +117,6 @@ impl Forest {
             .map(move |size| coordinate.square(size).corners())
     }
 
-    /// Returns an iterator over all rotated squares that are rooted at the given `coordinate`.
-    ///
-    /// These are just the squares that have the given `coordinate` as their top-left corner. They may
-    /// not be "rotated tree squares."
-    fn all_rotated_squares(
-        &self,
-        coordinate: Coordinate,
-    ) -> impl IntoIterator<Item = [Coordinate; 4]> {
-        // start from a normal square and generate all of its rotated versions
-        self.all_squares(coordinate)
-            .into_iter()
-            .flat_map(|corners| {
-                // rotate clockwise until the top-left corner reaches the top-right
-                let original_top_right = corners[1];
-                core::iter::successors(Some(corners), move |&[mut tl, mut tr, mut br, mut bl]| {
-                    tl.x += 1;
-                    tr.y += 1;
-                    br.x -= 1;
-                    bl.y -= 1;
-                    if tl == original_top_right {
-                        // this is the same square as the original Some(corners)
-                        // emitting it would double-count
-                        None
-                    } else {
-                        Some([tl, tr, br, bl])
-                    }
-                })
-            })
-    }
-
-    /// Determines the number of rotated squares the `coordinate` is the root of.
-    ///
-    /// A rotated square is four trees that all sit an equal distance apart.
-    fn tree_rotated_squares(&self, coordinate: Coordinate) -> usize {
-        self.all_rotated_squares(coordinate)
-            .into_iter()
-            .map(|corners| self.is_tree(corners) as usize)
-            .sum()
-    }
-
     /// Determines if all the given `coordinates` are trees.
     fn is_tree(&self, coordinates: impl IntoIterator<Item = Coordinate>) -> bool {
         coordinates
@@ -164,31 +125,12 @@ impl Forest {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ParseChar)]
 enum Cell {
+    #[char('#')]
     Tree,
+    #[char('.')]
     Ground,
-}
-
-impl TryFrom<char> for Cell {
-    type Error = char;
-
-    fn try_from(value: char) -> Result<Self, Self::Error> {
-        match value {
-            '#' => Ok(Cell::Tree),
-            '.' => Ok(Cell::Ground),
-            value => Err(value),
-        }
-    }
-}
-
-impl Display for Cell {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Cell::Tree => write!(f, "#"),
-            Cell::Ground => write!(f, "."),
-        }
-    }
 }
 
 fn main() {

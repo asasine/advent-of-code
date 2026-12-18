@@ -4,6 +4,7 @@
 
 use std::{collections::HashMap, str::FromStr};
 
+use derive::ParseChar;
 use solutions::grid::{Coordinate, Grid};
 use tracing::{debug, instrument, trace};
 
@@ -171,9 +172,13 @@ impl Racetrack {
     }
 }
 
+#[derive(ParseChar)]
 enum TrackType {
+    #[char('S')]
     Start,
+    #[char('E')]
     End,
+    #[char('.')]
     Track,
 }
 
@@ -191,12 +196,12 @@ impl Cell {
 impl TryFrom<char> for Cell {
     type Error = char;
     fn try_from(value: char) -> Result<Self, Self::Error> {
-        match value {
-            '.' => Ok(Cell::Track(TrackType::Track)),
-            'S' => Ok(Cell::Track(TrackType::Start)),
-            'E' => Ok(Cell::Track(TrackType::End)),
-            '#' => Ok(Cell::Wall),
-            _ => Err(value),
+        if let Ok(track_type) = value.try_into() {
+            Ok(Cell::Track(track_type))
+        } else if value == '#' {
+            Ok(Cell::Wall)
+        } else {
+            Err(value)
         }
     }
 }

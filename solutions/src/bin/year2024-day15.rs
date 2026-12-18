@@ -5,6 +5,7 @@
 use core::fmt;
 use std::str::FromStr;
 
+use derive::ParseChar;
 use solutions::{
     grid::{Coordinate, Direction, Grid},
     iter::IteratorExt,
@@ -31,42 +32,20 @@ fn main() {
     solutions::main(part1, part2)
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, ParseChar)]
 enum Cell {
+    #[char('.')]
     Empty,
+    #[char('O')]
     Box,
+    #[char('[')]
     LeftBox,
+    #[char(']')]
     RightBox,
+    #[char('#')]
     Wall,
+    #[char('@')]
     Robot,
-}
-
-impl TryFrom<char> for Cell {
-    type Error = char;
-
-    fn try_from(value: char) -> Result<Self, Self::Error> {
-        match value {
-            '.' => Ok(Self::Empty),
-            'O' => Ok(Self::Box),
-            '#' => Ok(Self::Wall),
-            '@' => Ok(Self::Robot),
-            _ => Err(value),
-        }
-    }
-}
-
-impl fmt::Display for Cell {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let c = match self {
-            Self::Empty => '.',
-            Self::Box => 'O',
-            Self::LeftBox => '[',
-            Self::RightBox => ']',
-            Self::Wall => '#',
-            Self::Robot => '@',
-        };
-        write!(f, "{}", c)
-    }
 }
 
 #[derive(Debug, Clone)]

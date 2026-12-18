@@ -2,6 +2,7 @@
 //!
 //! https://adventofcode.com/2026/day/2
 
+use derive::ParseChar;
 use itertools::Itertools;
 use tracing::instrument;
 
@@ -31,13 +32,19 @@ fn main() {
     solutions::main(part1, part2);
 }
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, ParseChar)]
 enum Waypoint {
+    #[char('r')]
     Red,
+    #[char('o')]
     Orange,
+    #[char('y')]
     Yellow,
+    #[char('g')]
     Green,
+    #[char('b')]
     Blue,
+    #[char('v')]
     Violet,
 }
 
@@ -75,22 +82,6 @@ impl Waypoint {
             other_index - self_index
         } else {
             6 - self_index + other_index
-        }
-    }
-}
-
-impl TryFrom<char> for Waypoint {
-    type Error = char;
-
-    fn try_from(value: char) -> Result<Self, Self::Error> {
-        match value {
-            'r' => Ok(Waypoint::Red),
-            'o' => Ok(Waypoint::Orange),
-            'y' => Ok(Waypoint::Yellow),
-            'g' => Ok(Waypoint::Green),
-            'b' => Ok(Waypoint::Blue),
-            'v' => Ok(Waypoint::Violet),
-            value => Err(value),
         }
     }
 }

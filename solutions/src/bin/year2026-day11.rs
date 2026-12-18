@@ -2,8 +2,6 @@
 //!
 //! https://adventofcode.com/2026/day/11
 
-#![feature(vec_peek_mut)]
-
 use core::{fmt::Display, num::ParseIntError, range::RangeInclusive, str::FromStr};
 
 use derive::ParseChar;

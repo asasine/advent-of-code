@@ -3,6 +3,7 @@
 //! https://adventofcode.com/2025/day/6
 
 use core::str::FromStr;
+use derive::ParseChar;
 use itertools::Itertools;
 use solutions::iter::IteratorExt;
 use tracing::{instrument, trace};
@@ -113,7 +114,8 @@ impl FromStr for WorksheetPart1 {
             .split_whitespace()
             .map(|s| s.chars().next().unwrap())
             .map(Op::try_from)
-            .try_collect()?;
+            .try_collect()
+            .map_err(|_| ())?;
 
         Ok(Self { numbers, symbols })
     }
@@ -198,8 +200,11 @@ impl TryFrom<char> for Number {
     }
 }
 
+#[derive(ParseChar)]
 enum Op {
+    #[char('+')]
     Add,
+    #[char('*')]
     Mul,
 }
 
@@ -211,18 +216,6 @@ impl Op {
         match self {
             Self::Add => 0,
             Self::Mul => 1,
-        }
-    }
-}
-
-impl TryFrom<char> for Op {
-    type Error = ();
-
-    fn try_from(value: char) -> Result<Self, Self::Error> {
-        match value {
-            '+' => Ok(Self::Add),
-            '*' => Ok(Self::Mul),
-            _ => Err(()),
         }
     }
 }

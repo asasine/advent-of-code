@@ -2,6 +2,7 @@
 //!
 //! https://adventofcode.com/2025/day/12
 
+use derive::ParseChar;
 use solutions::{grid::Grid, iter::IteratorExt};
 use tracing::{instrument, trace};
 
@@ -93,12 +94,11 @@ impl Present {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, ParseChar)]
 enum Cell {
-    /// `.`
+    #[char('.')]
     Empty,
-
-    /// `#`
+    #[char('#')]
     Occupied,
 }
 
@@ -267,18 +267,6 @@ mod parse {
             Ok(Present { index, grid })
         }
     }
-
-    impl TryFrom<char> for Cell {
-        type Error = char;
-
-        fn try_from(value: char) -> Result<Self, Self::Error> {
-            match value {
-                '.' => Ok(Cell::Empty),
-                '#' => Ok(Cell::Occupied),
-                other => Err(other),
-            }
-        }
-    }
 }
 
 mod display {
@@ -341,15 +329,6 @@ mod display {
         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
             writeln!(f, "{}:", self.index)?;
             write!(f, "{}", self.grid)
-        }
-    }
-
-    impl Display for Cell {
-        fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-            match self {
-                Cell::Empty => write!(f, "."),
-                Cell::Occupied => write!(f, "#"),
-            }
         }
     }
 }

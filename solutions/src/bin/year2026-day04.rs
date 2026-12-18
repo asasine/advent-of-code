@@ -2,6 +2,7 @@
 //!
 //! https://adventofcode.com/2026/day/4
 
+use derive::ParseChar;
 use itertools::Itertools;
 use nom::lib::std;
 use std::str::FromStr;
@@ -25,43 +26,20 @@ fn part2(input: &str) -> usize {
         .min_instructions()
 }
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, ParseChar)]
 enum Color {
+    #[char('r')]
     Red,
+    #[char('o')]
     Orange,
+    #[char('y')]
     Yellow,
+    #[char('g')]
     Green,
+    #[char('b')]
     Blue,
+    #[char('v')]
     Violet,
-}
-
-impl std::fmt::Display for Color {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Color::Red => write!(f, "r"),
-            Color::Orange => write!(f, "o"),
-            Color::Yellow => write!(f, "y"),
-            Color::Green => write!(f, "g"),
-            Color::Blue => write!(f, "b"),
-            Color::Violet => write!(f, "v"),
-        }
-    }
-}
-
-impl TryFrom<char> for Color {
-    type Error = char;
-
-    fn try_from(value: char) -> Result<Self, Self::Error> {
-        match value {
-            'r' => Ok(Color::Red),
-            'o' => Ok(Color::Orange),
-            'y' => Ok(Color::Yellow),
-            'g' => Ok(Color::Green),
-            'b' => Ok(Color::Blue),
-            'v' => Ok(Color::Violet),
-            value => Err(value),
-        }
-    }
 }
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]

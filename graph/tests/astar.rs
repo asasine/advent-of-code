@@ -281,18 +281,18 @@ mod traversal {
     #[test]
     fn unreachable_vertices_remain_unvisited() {
         // S --(2)--> A    U (isolated)
-        let graph = || EdgeList::from_vertex_pairs([('S', 'A')]).with_vertices(['S', 'A', 'U']);
+        let graph = EdgeList::from_vertex_pairs([('S', 'A')]).with_vertices(['S', 'A', 'U']);
         let reachable = [
             ('S', 'S', 0, 0, SearchStatus::Expanded),
             ('A', 'S', 2, 2, SearchStatus::Expanded),
         ];
-        let output = search('S', graph(), |_| 0, |_| 2, ());
+        let output = search('S', &graph, |_| 0, |_| 2, ());
         assert_vertices(&output, reachable);
 
         let mut expanded = Vec::new();
         let mut output = search_all(
             'S',
-            graph(),
+            &graph,
             |_| 0,
             |_| 2,
             on_examine_vertex(|&vertex| expanded.push(vertex)),

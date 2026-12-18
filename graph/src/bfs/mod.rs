@@ -22,6 +22,7 @@ pub use visitor::{
 /// [`OutEdges::out_edges`], and edge callbacks borrow the original descriptors.
 /// The output contains only discovered vertices, with directly accessible properties.
 /// No [`Visitor::vertex_initialized`] notifications are emitted.
+/// Pass `&graph` instead of `graph` to reuse it after the search.
 ///
 /// Every visitor callback can stop the search immediately, returning partial output.
 /// No later callbacks or additional neighbors are evaluated. An infinite graph may

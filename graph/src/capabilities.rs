@@ -3,6 +3,9 @@
 /// Use this type in combination with other capability traits like [`Vertices`],
 /// [`Edges`], and [`OutEdges`] to implement algorithms depending on what data is
 /// needed.
+///
+/// A shared reference to a graph implements the same capabilities, so a search
+/// can reuse the graph without taking ownership of it.
 pub trait Graph {
     /// The graph's vertex type.
     type Vertex;
@@ -62,4 +65,39 @@ pub trait Vertices: Graph {
 pub trait Edges: Graph {
     /// Return an iterator over the edges of the graph.
     fn edges(&self) -> impl IntoIterator<Item = Self::Edge>;
+}
+
+impl<G: Graph + ?Sized> Graph for &G {
+    type Vertex = G::Vertex;
+    type Edge = G::Edge;
+}
+
+impl<G: OutEdges + ?Sized> OutEdges for &G {
+    fn out_edges(&self, source: &Self::Vertex) -> impl IntoIterator<Item = Self::Edge> {
+        G::out_edges(*self, source)
+    }
+
+    fn source(&self, edge: &Self::Edge) -> Self::Vertex {
+        G::source(*self, edge)
+    }
+
+    fn target(&self, edge: &Self::Edge) -> Self::Vertex {
+        G::target(*self, edge)
+    }
+
+    fn adjacent_vertices(&self, source: &Self::Vertex) -> impl IntoIterator<Item = Self::Vertex> {
+        G::adjacent_vertices(*self, source)
+    }
+}
+
+impl<G: Vertices + ?Sized> Vertices for &G {
+    fn vertices(&self) -> impl IntoIterator<Item = Self::Vertex> {
+        G::vertices(*self)
+    }
+}
+
+impl<G: Edges + ?Sized> Edges for &G {
+    fn edges(&self) -> impl IntoIterator<Item = Self::Edge> {
+        G::edges(*self)
+    }
 }

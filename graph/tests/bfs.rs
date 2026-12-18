@@ -216,11 +216,9 @@ mod visitors {
     /// A no-op visitor allows both search modes to finish with the same paths.
     #[test]
     fn unit_visitor_completes_search_and_search_all() {
-        let graph = || {
-            EdgeList::from_vertex_pairs([('S', 'S'), ('S', 'A'), ('A', 'S')])
-                .with_vertices(['S', 'A', 'U'])
-        };
-        let output = search('S', graph(), ());
+        let graph = EdgeList::from_vertex_pairs([('S', 'S'), ('S', 'A'), ('A', 'S')])
+            .with_vertices(['S', 'A', 'U']);
+        let output = search('S', &graph, ());
         assert_eq!(
             output.vertices,
             HashMap::from([
@@ -229,7 +227,7 @@ mod visitors {
             ]),
         );
 
-        let mut initialized = search_all('S', graph(), ());
+        let mut initialized = search_all('S', &graph, ());
         assert_eq!(
             initialized.vertices.remove(&'U'),
             Some(VertexState::Undiscovered),

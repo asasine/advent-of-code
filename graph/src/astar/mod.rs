@@ -21,6 +21,7 @@ pub use visitor::{
 /// The discovered-state map is returned directly, without rebuilding it at completion.
 /// Use [`search_all`] to initialize all enumerated vertices before traversal, ensuring
 /// all vertices are encountered.
+/// Pass `&graph` instead of `graph` to reuse it after the search.
 ///
 /// Any visitor callback can stop the search immediately and return the
 /// partial output. Updates preceding that callback are preserved and vertices may remain open.

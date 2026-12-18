@@ -1,53 +1,49 @@
-/// Borrowed events corresponding one-to-one with the methods of [`super::Visitor`].
+/// Events that occur during an A* search.
 ///
-/// Edge events borrow the graph's original edge descriptor.
+/// These are 1-to-1 with the methods of [`super::Visitor`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Event<'a, V, E> {
-    /// An enumerated vertex was initialized by [`super::super::search_all`].
+pub enum Event<'g, V, E> {
+    /// A vertex was first initialized.
+    VertexInitialized(&'g V),
+
+    /// A vertex was first discovered and added to the open list.
     ///
-    /// Not emitted by [`super::super::search`].
-    VertexInitialized(&'a V),
+    /// Note that this is called *after* [`Self::EdgeRelaxed`].
+    VertexDiscovered(&'g V),
 
-    /// Shortest-path properties were stored and the vertex became pending.
+    /// A vertex was popped from the queue (it has the lowest cost in the open list).
     ///
-    /// Emitted before enqueueing. For non-start vertices, follows [`Self::TreeEdge`].
-    VertexDiscovered(&'a V),
+    /// This happens immediately before [`Self::ExamineEdge`] is invoked on each of its outbound edges.
+    ExamineVertex(&'g V),
 
-    /// A vertex was removed from the FIFO queue for expansion.
-    ExamineVertex(&'a V),
+    /// An outbound edge of a vertex was examined.
+    ExamineEdge(&'g E),
 
-    /// An outgoing edge is about to be classified.
-    ExamineEdge(&'a E),
-
-    /// The target is undiscovered, and this edge will discover it.
+    /// An edge led to a reduced distance to its target.
     ///
-    /// Emitted before recording properties or changing the target's state.
-    TreeEdge(&'a E),
+    /// Note that this may be called *before* [`Self::VertexDiscovered`].
+    EdgeRelaxed(&'g E),
 
-    /// The target has already been discovered.
+    /// An edge was examined but did not lead to a reduced distance to its target.
     ///
-    /// Followed by [`Self::PendingTarget`] or [`Self::ExpandedTarget`].
-    NonTreeEdge(&'a E),
+    /// This is the opposite of [`Self::EdgeRelaxed`].
+    EdgeNotRelaxed(&'g E),
 
-    /// A non-tree edge targets a vertex whose expansion is not finished.
-    ///
-    /// This includes a self-loop on the vertex currently being examined.
-    PendingTarget(&'a E),
+    /// The edge's target was on the closed list but was "rediscovered" by a lower-distance path and
+    /// has been re-added to the open list.
+    TargetRediscovered(&'g E),
 
-    /// A non-tree edge targets a fully expanded vertex.
-    ExpandedTarget(&'a E),
-
-    /// All outgoing edges were examined and the vertex became expanded.
-    VertexFinished(&'a V),
+    /// A vertex has been added to the closed list after all of its outbound edges have been examined.
+    VertexFinished(&'g V),
 }
 
-impl<'a, V, E> Event<'a, V, E> {
+impl<'g, V, E> Event<'g, V, E> {
     /// Maps the vertex or edge reference while preserving the event variant.
     ///
     /// The result may have different descriptor types and a different reference lifetime.
     ///
     /// ```rust
-    /// # use solutions::graph::bfs::Event;
+    /// # use graph::astar::Event;
     /// let vertices = ['A', 'B'];
     /// let edges = [('A', 'B')];
     /// let mapped = {
@@ -59,20 +55,19 @@ impl<'a, V, E> Event<'a, V, E> {
     /// ```
     pub fn map<'b, U, E2>(
         self,
-        mut vertex: impl FnMut(&'a V) -> &'b U,
-        mut edge: impl FnMut(&'a E) -> &'b E2,
+        mut vertex: impl FnMut(&'g V) -> &'b U,
+        mut edge: impl FnMut(&'g E) -> &'b E2,
     ) -> Event<'b, U, E2> {
         use Event::*;
         match self {
             VertexInitialized(v) => VertexInitialized(vertex(v)),
             VertexDiscovered(v) => VertexDiscovered(vertex(v)),
             ExamineVertex(v) => ExamineVertex(vertex(v)),
-            ExamineEdge(e) => ExamineEdge(edge(e)),
-            TreeEdge(e) => TreeEdge(edge(e)),
-            NonTreeEdge(e) => NonTreeEdge(edge(e)),
-            PendingTarget(e) => PendingTarget(edge(e)),
-            ExpandedTarget(e) => ExpandedTarget(edge(e)),
             VertexFinished(v) => VertexFinished(vertex(v)),
+            ExamineEdge(e) => ExamineEdge(edge(e)),
+            EdgeRelaxed(e) => EdgeRelaxed(edge(e)),
+            EdgeNotRelaxed(e) => EdgeNotRelaxed(edge(e)),
+            TargetRediscovered(e) => TargetRediscovered(edge(e)),
         }
     }
 }
@@ -81,8 +76,8 @@ impl<'a, V, E> Event<'a, V, E> {
 mod tests {
     use super::*;
 
-    /// Mapping uses only the appropriate mapper and preserves each variant
-    /// when replacing descriptors with references to independent storage.
+    /// Mapping an event preserves its variant, calls only the appropriate mapper,
+    /// and allows the returned reference to outlive the input descriptor.
     #[test]
     fn map_preserves_variants_and_maps_descriptors_to_independent_storage() {
         use Event::*;
@@ -98,15 +93,15 @@ mod tests {
         let mapped = {
             let vertex = Index(0);
             let edge = 0usize;
+
             [
                 VertexInitialized(&vertex),
                 VertexDiscovered(&vertex),
                 ExamineVertex(&vertex),
                 ExamineEdge(&edge),
-                TreeEdge(&edge),
-                NonTreeEdge(&edge),
-                PendingTarget(&edge),
-                ExpandedTarget(&edge),
+                EdgeRelaxed(&edge),
+                EdgeNotRelaxed(&edge),
+                TargetRediscovered(&edge),
                 VertexFinished(&vertex),
             ]
             .into_iter()
@@ -133,14 +128,13 @@ mod tests {
                 VertexDiscovered(source),
                 ExamineVertex(source),
                 ExamineEdge(edge),
-                TreeEdge(edge),
-                NonTreeEdge(edge),
-                PendingTarget(edge),
-                ExpandedTarget(edge),
+                EdgeRelaxed(edge),
+                EdgeNotRelaxed(edge),
+                TargetRediscovered(edge),
                 VertexFinished(source),
             ],
         );
         assert_eq!(vertex_calls, [0; 4]);
-        assert_eq!(edge_calls, [0; 5]);
+        assert_eq!(edge_calls, [0; 4]);
     }
 }

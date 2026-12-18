@@ -1,7 +1,7 @@
 use core::ops::ControlFlow;
 use std::collections::HashMap;
 
-use solutions::graph::{
+use graph::{
     EdgeList, Graph, OutEdges, Vertices,
     bfs::{
         Event, SearchStatus, VertexProperties, VertexState, Visitor, on_vertex_discovered,

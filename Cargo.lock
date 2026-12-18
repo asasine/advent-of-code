@@ -3008,6 +3008,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "graph"
+version = "0.1.0"
+
+[[package]]
 name = "grid"
 version = "0.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5367,6 +5371,7 @@ dependencies = [
  "anyhow",
  "bevy_math 0.19.1",
  "derive",
+ "graph",
  "itertools 0.15.0",
  "nalgebra",
  "nom 8.0.0",

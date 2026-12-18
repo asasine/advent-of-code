@@ -2,7 +2,7 @@
 //!
 //! This module is not covered under SemVer compatibility.
 
-use crate::graph::{EdgeList, Edges, Graph, OutEdges, Vertices};
+use crate::{EdgeList, Edges, Graph, OutEdges, Vertices};
 
 /// ```text
 /// A---->B

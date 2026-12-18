@@ -1,7 +1,7 @@
 use core::{hash::Hash, ops::ControlFlow};
 use std::collections::HashMap;
 
-use solutions::graph::{
+use graph::{
     EdgeList, Graph, OutEdges, Vertices,
     astar::{
         AllOutput, Event, Output, SearchStatus, VertexProperties, VertexState, Visitor,

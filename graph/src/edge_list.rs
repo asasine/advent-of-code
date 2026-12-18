@@ -11,7 +11,7 @@ use super::{Edges, Graph, OutEdges, Vertices};
 /// to supply other descriptors and a function that borrows their endpoints.
 ///
 /// ```rust
-/// # use solutions::graph::{EdgeList, OutEdges};
+/// # use graph::{EdgeList, OutEdges};
 /// let graph = EdgeList::from_vertex_pairs([('A', 'B'), ('A', 'C'), ('B', 'C')]);
 /// let neighbors = graph.adjacent_vertices(&'A');
 /// ```
@@ -38,7 +38,7 @@ where
     /// in first-appearance order using the given `(source, target)` `projection`.
     ///
     /// ```
-    /// # use solutions::graph::{EdgeList, OutEdges};
+    /// # use graph::{EdgeList, OutEdges};
     /// let graph = EdgeList::from_edges([('A', 'B', 3), ('A', 'B', 8)], |(from, to, _)| (from, to));
     /// assert_eq!(
     ///     graph.out_edges(&'A').into_iter().collect::<Vec<_>>(),
@@ -75,7 +75,7 @@ impl<V, E, P> EdgeList<V, E, P> {
     /// Edges are unchanged: endpoints omitted here remain traversable.
     ///
     /// ```rust
-    /// # use solutions::graph::EdgeList;
+    /// # use graph::EdgeList;
     /// let graph = EdgeList::from_vertex_pairs([('A', 'B')]).with_vertices(['A', 'B', 'U']);
     /// ```
     pub fn with_vertices(mut self, vertices: impl IntoIterator<Item = V>) -> Self {

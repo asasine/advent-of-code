@@ -7,7 +7,7 @@
 use core::{hash::Hash, ops::ControlFlow};
 use std::collections::{HashMap, VecDeque};
 
-use crate::graph::{Graph, OutEdges, Vertices};
+use crate::{Graph, OutEdges, Vertices};
 
 mod visitor;
 pub use visitor::{
@@ -29,8 +29,8 @@ pub use visitor::{
 /// a shortest path to that vertex.
 ///
 /// ```rust
-/// # use solutions::graph::doc_support::get_graph;
-/// # use solutions::graph::bfs::{search, on_vertex_discovered};
+/// # use graph::doc_support::get_graph;
+/// # use graph::bfs::{search, on_vertex_discovered};
 /// let output = search('A', get_graph(), on_vertex_discovered(|&v| v == 'C'));
 /// let distance = output.vertices[&'C'].distance;
 /// let predecessor = output.vertices[&'C'].predecessor;
@@ -73,8 +73,8 @@ where
 /// initialization returns only the initialized prefix without discovering `start`.
 ///
 /// ```rust
-/// # use solutions::graph::doc_support::get_graph;
-/// # use solutions::graph::bfs::{search_all, VertexState};
+/// # use graph::doc_support::get_graph;
+/// # use graph::bfs::{search_all, VertexState};
 /// let output = search_all('A', get_graph(), ());
 /// for (vertex, state) in output.vertices {
 ///     match state {
@@ -255,7 +255,7 @@ mod tests {
     use core::cell::Cell;
 
     use super::*;
-    use crate::graph::{EdgeList, test_support::TrackedGraph};
+    use crate::{EdgeList, test_support::TrackedGraph};
 
     /// Rejecting an already discovered neighbor does not clone its descriptor
     /// or enqueue it again.

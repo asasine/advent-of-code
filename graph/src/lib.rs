@@ -1,3 +1,5 @@
+//! Maximally generic graphs.
+
 pub mod astar;
 pub mod bfs;
 mod capabilities;

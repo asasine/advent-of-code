@@ -1,4 +1,4 @@
-use crate::graph::{Graph, OutEdges, Vertices};
+use crate::{Graph, OutEdges, Vertices};
 use core::{cmp::Reverse, hash::Hash, ops::ControlFlow};
 use std::collections::{HashMap, HashSet, binary_heap::BinaryHeap, hash_map::Entry};
 
@@ -243,8 +243,8 @@ where
 /// [`VertexState`] instead to also represent enumerated, undiscovered vertices.
 ///
 /// ```
-/// # use solutions::graph::doc_support::{get_graph, h, w};
-/// use solutions::graph::astar::{search, Output, VertexProperties};
+/// # use graph::doc_support::{get_graph, h, w};
+/// use graph::astar::{search, Output, VertexProperties};
 ///
 /// let output: Output<char> = search('A', get_graph(), h, w, ());
 /// let start: &VertexProperties<char> = &output.vertices[&'A'];
@@ -319,7 +319,7 @@ mod tests {
     use core::cell::Cell;
 
     use super::*;
-    use crate::graph::{
+    use crate::{
         EdgeList,
         test_support::{TrackedGraph, TrackedVertex},
     };

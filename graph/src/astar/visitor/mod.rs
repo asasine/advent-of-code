@@ -2,7 +2,7 @@ use core::ops::ControlFlow;
 
 mod event;
 mod per_event;
-pub use crate::graph::IntoControlFlow;
+pub use crate::IntoControlFlow;
 pub use event::Event;
 pub use per_event::{
     on_edge_not_relaxed, on_edge_relaxed, on_examine_edge, on_examine_vertex,
@@ -27,8 +27,8 @@ pub use per_event::{
 ///
 /// ```rust
 /// # use core::ops::ControlFlow;
-/// # use solutions::graph::doc_support::{get_graph, h, w};
-/// # use solutions::graph::astar::{search, Event};
+/// # use graph::doc_support::{get_graph, h, w};
+/// # use graph::astar::{search, Event};
 /// // functions
 /// fn on_event(event: Event<'_, char, (char, char)>) -> ControlFlow<()> {
 ///     if let Event::VertexDiscovered(&'C') = event {
@@ -63,8 +63,8 @@ pub use per_event::{
 ///
 /// ```rust
 /// # use core::ops::ControlFlow;
-/// # use solutions::graph::doc_support::{get_graph, h, w};
-/// # use solutions::graph::astar::{search, Event};
+/// # use graph::doc_support::{get_graph, h, w};
+/// # use graph::astar::{search, Event};
 /// let goal = 'C';
 /// search(
 ///     'A',
@@ -79,8 +79,8 @@ pub use per_event::{
 ///
 /// ```rust
 /// # use core::ops::ControlFlow;
-/// # use solutions::graph::doc_support::{get_graph, h, w};
-/// # use solutions::graph::astar::{search, Event};
+/// # use graph::doc_support::{get_graph, h, w};
+/// # use graph::astar::{search, Event};
 /// fn stop_when_discovered(goal: char) -> impl Fn(Event<'_, char, (char, char)>) -> bool {
 ///     move |event| matches!(event, Event::VertexDiscovered(&v) if v == goal)
 /// }
@@ -101,8 +101,8 @@ pub use per_event::{
 ///
 /// ```rust
 /// # use core::ops::ControlFlow;
-/// # use solutions::graph::doc_support::{get_graph, h, w};
-/// # use solutions::graph::astar::{search, on_vertex_discovered};
+/// # use graph::doc_support::{get_graph, h, w};
+/// # use graph::astar::{search, on_vertex_discovered};
 /// let goal = 'C';
 /// search(
 ///     'A',
@@ -119,8 +119,8 @@ pub use per_event::{
 ///
 /// ```rust
 /// # use core::ops::ControlFlow;
-/// # use solutions::graph::doc_support::{get_graph, h, w};
-/// # use solutions::graph::astar::{search, Event};
+/// # use graph::doc_support::{get_graph, h, w};
+/// # use graph::astar::{search, Event};
 /// fn log_event(event: Event<'_, char, (char, char)>) {
 ///     eprintln!("Event: {:?}", event);
 /// }
@@ -146,8 +146,8 @@ pub use per_event::{
 ///
 /// ```rust
 /// # use core::ops::ControlFlow;
-/// # use solutions::graph::doc_support::{get_graph, h, w};
-/// # use solutions::graph::astar::{search, Visitor};
+/// # use graph::doc_support::{get_graph, h, w};
+/// # use graph::astar::{search, Visitor};
 /// struct MyVisitor {
 ///     goal: char,
 /// }

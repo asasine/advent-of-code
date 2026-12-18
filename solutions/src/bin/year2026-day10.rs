@@ -4,9 +4,9 @@
 
 use core::{fmt::Display, str::FromStr};
 use derive::ParseChar;
+use graph::{Graph, OutEdges, astar, bfs};
 use itertools::Itertools;
 use solutions::{
-    graph::{Graph, OutEdges, astar, bfs},
     grid::{Coordinate, Four, Grid},
     iter::IteratorExt,
     num::mixed_radix::{self, MixedRadix},

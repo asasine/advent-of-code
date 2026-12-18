@@ -1,7 +1,8 @@
 [workspace]
-members = ["derive", "runner", "solutions", "visualizations/year2025-day09"]
+members = ["derive", "graph", "runner", "solutions", "visualizations/year2025-day09"]
 
 resolver = "2"
 
 [workspace.dependencies]
 derive.path = "derive"
+graph.path = "graph"

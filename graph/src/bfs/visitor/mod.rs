@@ -1,4 +1,4 @@
-use crate::graph::IntoControlFlow;
+use crate::IntoControlFlow;
 use core::ops::ControlFlow;
 
 mod event;
@@ -29,8 +29,8 @@ pub use per_event::{
 /// stops), or [`ControlFlow<()>`], using [`IntoControlFlow`].
 ///
 /// ```rust
-/// # use solutions::graph::doc_support::get_graph;
-/// # use solutions::graph::bfs::{search, Event};
+/// # use graph::doc_support::get_graph;
+/// # use graph::bfs::{search, Event};
 /// search('A', get_graph(), |event: Event<'_, char, (char, char)>| {
 ///     matches!(event, Event::VertexDiscovered(&'C'))
 /// });
@@ -42,8 +42,8 @@ pub use per_event::{
 ///
 /// ```rust
 /// # use core::ops::ControlFlow;
-/// # use solutions::graph::doc_support::get_graph;
-/// # use solutions::graph::bfs::{search, on_vertex_discovered};
+/// # use graph::doc_support::get_graph;
+/// # use graph::bfs::{search, on_vertex_discovered};
 /// let mut discovered = Vec::new();
 /// search('A', get_graph(), on_vertex_discovered(|&v| {
 ///     discovered.push(v);
@@ -58,8 +58,8 @@ pub use per_event::{
 ///
 /// ```rust
 /// # use core::ops::ControlFlow;
-/// # use solutions::graph::doc_support::get_graph;
-/// # use solutions::graph::bfs::{search, Visitor};
+/// # use graph::doc_support::get_graph;
+/// # use graph::bfs::{search, Visitor};
 /// struct StopAt(char);
 /// impl<E> Visitor<char, E> for StopAt {
 ///     fn vertex_discovered(&mut self, vertex: &char) -> ControlFlow<()> {

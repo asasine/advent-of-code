@@ -1,0 +1,5 @@
+[package]
+description = "Graph traits and search algorithms"
+edition = "2024"
+name = "graph"
+version = "0.1.0"

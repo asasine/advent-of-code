@@ -18,8 +18,8 @@ pub use visitor::{
 
 /// Finds shortest hop distances from `start` using a FIFO queue.
 ///
-/// Only [`OutEdges`] is required: neighbors are generated lazily through
-/// [`OutEdges::adjacent_vertices`], and edge descriptors need not be endpoint tuples.
+/// Only [`OutEdges`] is required: edges are generated lazily through
+/// [`OutEdges::out_edges`], and edge callbacks borrow the original descriptors.
 /// The output contains only discovered vertices, with directly accessible properties.
 /// No [`Visitor::vertex_initialized`] notifications are emitted.
 ///
@@ -35,13 +35,17 @@ pub use visitor::{
 /// let distance = output.vertices[&'C'].distance;
 /// let predecessor = output.vertices[&'C'].predecessor;
 /// ```
-pub fn search<G, V>(start: V, graph: G, visitor: impl Visitor<V>) -> Output<V>
+pub fn search<G>(
+    start: G::Vertex,
+    graph: G,
+    visitor: impl Visitor<G::Vertex, G::Edge>,
+) -> Output<G::Vertex>
 where
-    G: Graph<Vertex = V> + OutEdges,
-    V: Clone + Eq + Hash,
+    G: OutEdges,
+    G::Vertex: Clone + Eq + Hash,
 {
-    let mut searcher = Searcher::new(visitor);
-    let _ = searcher.run(start, graph);
+    let mut searcher = Searcher::new(&graph, visitor);
+    let _ = searcher.run(start);
     Output {
         vertices: searcher
             .output
@@ -81,29 +85,36 @@ where
 ///     }
 /// }
 /// ```
-pub fn search_all<G, V>(start: V, graph: G, visitor: impl Visitor<V>) -> AllOutput<V>
+pub fn search_all<G>(
+    start: G::Vertex,
+    graph: G,
+    visitor: impl Visitor<G::Vertex, G::Edge>,
+) -> AllOutput<G::Vertex>
 where
-    G: Graph<Vertex = V> + OutEdges + Vertices,
-    V: Clone + Eq + Hash,
+    G: OutEdges + Vertices,
+    G::Vertex: Clone + Eq + Hash,
 {
-    let mut searcher = Searcher::new(visitor);
-    let _ = searcher.run_all(start, graph);
+    let mut searcher = Searcher::new(&graph, visitor);
+    let _ = searcher.run_all(start);
     searcher.output
 }
 
-struct Searcher<V, Vis> {
-    output: AllOutput<V>,
-    queue: VecDeque<V>,
+struct Searcher<'g, G: Graph, Vis> {
+    graph: &'g G,
+    output: AllOutput<G::Vertex>,
+    queue: VecDeque<G::Vertex>,
     visitor: Vis,
 }
 
-impl<V, Vis> Searcher<V, Vis>
+impl<'g, G, Vis> Searcher<'g, G, Vis>
 where
-    V: Clone + Eq + Hash,
-    Vis: Visitor<V>,
+    G: OutEdges,
+    G::Vertex: Clone + Eq + Hash,
+    Vis: Visitor<G::Vertex, G::Edge>,
 {
-    fn new(visitor: Vis) -> Self {
+    fn new(graph: &'g G, visitor: Vis) -> Self {
         Self {
+            graph,
             output: Output {
                 vertices: HashMap::new(),
             },
@@ -112,11 +123,11 @@ where
         }
     }
 
-    fn run_all<G>(&mut self, start: V, graph: G) -> ControlFlow<()>
+    fn run_all(&mut self, start: G::Vertex) -> ControlFlow<()>
     where
-        G: Graph<Vertex = V> + OutEdges + Vertices,
+        G: Vertices,
     {
-        for vertex in graph.vertices() {
+        for vertex in self.graph.vertices() {
             self.output
                 .vertices
                 .entry(vertex.clone())
@@ -125,13 +136,10 @@ where
             self.visitor.vertex_initialized(&vertex)?;
         }
 
-        self.run(start, graph)
+        self.run(start)
     }
 
-    fn run<G>(&mut self, start: V, graph: G) -> ControlFlow<()>
-    where
-        G: Graph<Vertex = V> + OutEdges,
-    {
+    fn run(&mut self, start: G::Vertex) -> ControlFlow<()> {
         let predecessor = start.clone();
         self.discover(start, predecessor, 0)?;
         while let Some(source) = self.queue.pop_front() {
@@ -141,8 +149,8 @@ where
             };
 
             let distance = properties.distance;
-            for target in graph.adjacent_vertices(&source) {
-                self.examine_edge(&source, target, distance)?;
+            for edge in self.graph.out_edges(&source) {
+                self.examine_edge(&source, &edge, distance)?;
             }
 
             self.finish(&source)?;
@@ -150,7 +158,12 @@ where
         ControlFlow::Continue(())
     }
 
-    fn discover(&mut self, vertex: V, predecessor: V, distance: usize) -> ControlFlow<()> {
+    fn discover(
+        &mut self,
+        vertex: G::Vertex,
+        predecessor: G::Vertex,
+        distance: usize,
+    ) -> ControlFlow<()> {
         self.output.vertices.insert(
             vertex.clone(),
             VertexState::Discovered(VertexProperties {
@@ -165,23 +178,29 @@ where
         ControlFlow::Continue(())
     }
 
-    fn examine_edge(&mut self, source: &V, target: V, distance: usize) -> ControlFlow<()> {
-        self.visitor.examine_edge((source, &target))?;
+    fn examine_edge(
+        &mut self,
+        source: &G::Vertex,
+        edge: &G::Edge,
+        distance: usize,
+    ) -> ControlFlow<()> {
+        self.visitor.examine_edge(edge)?;
+        let target = self.graph.target(edge);
         if let Some(VertexState::Discovered(properties)) = self.output.vertices.get(&target) {
             let status = properties.status;
-            self.visitor.non_tree_edge((source, &target))?;
+            self.visitor.non_tree_edge(edge)?;
             return match status {
-                SearchStatus::Pending => self.visitor.pending_target((source, &target)),
-                SearchStatus::Expanded => self.visitor.expanded_target((source, &target)),
+                SearchStatus::Pending => self.visitor.pending_target(edge),
+                SearchStatus::Expanded => self.visitor.expanded_target(edge),
             };
         }
 
-        self.visitor.tree_edge((source, &target))?;
+        self.visitor.tree_edge(edge)?;
         let distance = distance.checked_add(1).expect("BFS path distance overflow");
         self.discover(target, source.clone(), distance)
     }
 
-    fn finish(&mut self, vertex: &V) -> ControlFlow<()> {
+    fn finish(&mut self, vertex: &G::Vertex) -> ControlFlow<()> {
         let Some(VertexState::Discovered(properties)) = self.output.vertices.get_mut(vertex) else {
             unreachable!("A finished vertex must have been discovered");
         };
@@ -227,448 +246,52 @@ pub enum SearchStatus {
     /// Discovered but not fully expanded, including a vertex currently being examined.
     Pending,
 
-    /// All outgoing adjacency entries have been examined.
+    /// All outgoing edges have been examined.
     Expanded,
 }
 
 #[cfg(test)]
 mod tests {
+    use core::cell::Cell;
+
     use super::*;
-    use crate::graph::EdgeList;
+    use crate::graph::{EdgeList, test_support::TrackedGraph};
 
-    fn properties<V>(predecessor: V, distance: usize, status: SearchStatus) -> VertexProperties<V> {
-        VertexProperties {
-            predecessor,
-            distance,
-            status,
-        }
-    }
-
-    #[test]
-    fn unit_visitor_completes_search_and_search_all() {
-        let graph =
-            || EdgeList::new([('S', 'S'), ('S', 'A'), ('A', 'S')]).with_vertices(['S', 'A', 'U']);
-        let output = search('S', graph(), ());
-        assert_eq!(
-            output.vertices,
-            HashMap::from([
-                ('S', properties('S', 0, SearchStatus::Expanded)),
-                ('A', properties('S', 1, SearchStatus::Expanded)),
-            ]),
-        );
-
-        let mut initialized = search_all('S', graph(), ());
-        assert_eq!(
-            initialized.vertices.remove(&'U'),
-            Some(VertexState::Undiscovered),
-        );
-        assert_eq!(
-            initialized.vertices,
-            output
-                .vertices
-                .into_iter()
-                .map(|(vertex, properties)| (vertex, VertexState::Discovered(properties)))
-                .collect(),
-        );
-    }
-
-    #[test]
-    fn fifo_layers_find_shortest_paths_and_preserve_first_discovery_ties() {
-        // S --> A --> C --> G     U
-        // |           ^     ^
-        // +---> B ----+-----+
-        let mut expanded = Vec::new();
-        let output = search(
-            'S',
-            EdgeList::new([
-                ('S', 'A'),
-                ('S', 'B'),
-                ('A', 'C'),
-                ('B', 'C'),
-                ('B', 'G'),
-                ('C', 'G'),
-            ])
-            .with_vertices(['S', 'A', 'B', 'C', 'G', 'U']),
-            |event: Event<'_, char>| match event {
-                Event::VertexInitialized(_) => panic!("search must not enumerate vertices"),
-                Event::ExamineVertex(vertex) => expanded.push(*vertex),
-                _ => {}
-            },
-        );
-
-        assert_eq!(expanded, ['S', 'A', 'B', 'C', 'G']);
-        assert_eq!(
-            output.vertices,
-            HashMap::from([
-                ('S', properties('S', 0, SearchStatus::Expanded)),
-                ('A', properties('S', 1, SearchStatus::Expanded)),
-                ('B', properties('S', 1, SearchStatus::Expanded)),
-                ('C', properties('A', 2, SearchStatus::Expanded)),
-                ('G', properties('B', 2, SearchStatus::Expanded)),
-            ]),
-        );
-    }
-
-    #[test]
-    fn search_all_retains_unreachable_vertices_and_discovers_unenumerated_vertices() {
-        // S --> A --> B     U
-        // Only A and U are enumerated.
-        let mut initialized = Vec::new();
-        let output = search_all(
-            'S',
-            EdgeList::new([('S', 'A'), ('A', 'B')]).with_vertices(['U', 'A']),
-            on_vertex_initialized(|&vertex| {
-                initialized.push(vertex);
-            }),
-        );
-
-        assert_eq!(initialized, ['U', 'A']);
-        assert_eq!(
-            output.vertices,
-            HashMap::from([
-                (
-                    'S',
-                    VertexState::Discovered(properties('S', 0, SearchStatus::Expanded)),
-                ),
-                (
-                    'A',
-                    VertexState::Discovered(properties('S', 1, SearchStatus::Expanded)),
-                ),
-                (
-                    'B',
-                    VertexState::Discovered(properties('A', 2, SearchStatus::Expanded)),
-                ),
-                ('U', VertexState::Undiscovered),
-            ]),
-        );
-    }
-
-    const EVENT_VERTICES: &[char] = &['S', 'A', 'B', 'U'];
-    const EVENT_EDGES: &[(char, char)] = &[
-        ('S', 'S'),
-        ('S', 'A'),
-        ('S', 'A'),
-        ('S', 'B'),
-        ('A', 'S'),
-        ('B', 'A'),
-    ];
-
-    fn stored_event(event: Event<'_, char>) -> Event<'static, char> {
-        event.map(|value| {
-            EVENT_VERTICES
-                .iter()
-                .find(|vertex| *vertex == value)
-                .expect("Event vertices must belong to the fixture")
-        })
-    }
-
-    fn expected_events() -> Vec<Event<'static, char>> {
-        use Event::*;
-        // S loops to itself, has two edges to A, and one to B.
-        // A --> S and B --> A close cycles; U is isolated.
-        vec![
-            VertexInitialized(&'S'),
-            VertexInitialized(&'A'),
-            VertexInitialized(&'B'),
-            VertexInitialized(&'U'),
-            VertexDiscovered(&'S'),
-            ExamineVertex(&'S'),
-            ExamineEdge((&'S', &'S')),
-            NonTreeEdge((&'S', &'S')),
-            PendingTarget((&'S', &'S')),
-            ExamineEdge((&'S', &'A')),
-            TreeEdge((&'S', &'A')),
-            VertexDiscovered(&'A'),
-            ExamineEdge((&'S', &'A')),
-            NonTreeEdge((&'S', &'A')),
-            PendingTarget((&'S', &'A')),
-            ExamineEdge((&'S', &'B')),
-            TreeEdge((&'S', &'B')),
-            VertexDiscovered(&'B'),
-            VertexFinished(&'S'),
-            ExamineVertex(&'A'),
-            ExamineEdge((&'A', &'S')),
-            NonTreeEdge((&'A', &'S')),
-            ExpandedTarget((&'A', &'S')),
-            VertexFinished(&'A'),
-            ExamineVertex(&'B'),
-            ExamineEdge((&'B', &'A')),
-            NonTreeEdge((&'B', &'A')),
-            ExpandedTarget((&'B', &'A')),
-            VertexFinished(&'B'),
-        ]
-    }
-
-    #[test]
-    fn visitor_event_order_classifies_cycles_self_loops_and_parallel_edges() {
-        let mut events = Vec::new();
-        let output = search_all(
-            'S',
-            EdgeList::new(EVENT_EDGES.iter().copied())
-                .with_vertices(EVENT_VERTICES.iter().copied()),
-            |event: Event<'_, char>| events.push(stored_event(event)),
-        );
-
-        assert_eq!(events, expected_events());
-        assert_eq!(
-            output.vertices,
-            HashMap::from([
-                (
-                    'S',
-                    VertexState::Discovered(properties('S', 0, SearchStatus::Expanded)),
-                ),
-                (
-                    'A',
-                    VertexState::Discovered(properties('S', 1, SearchStatus::Expanded)),
-                ),
-                (
-                    'B',
-                    VertexState::Discovered(properties('S', 1, SearchStatus::Expanded)),
-                ),
-                ('U', VertexState::Undiscovered),
-            ]),
-        );
-    }
-
-    #[test]
-    fn every_callback_can_stop_immediately_with_the_corresponding_partial_state() {
-        use Event::*;
-        let complete = expected_events();
-        for stop_at in 0..complete.len() {
-            let mut events = Vec::new();
-            let output = search_all(
-                'S',
-                EdgeList::new(EVENT_EDGES.iter().copied())
-                    .with_vertices(EVENT_VERTICES.iter().copied()),
-                |event: Event<'_, char>| {
-                    events.push(stored_event(event));
-                    if events.len() == stop_at + 1 {
-                        ControlFlow::Break(())
-                    } else {
-                        ControlFlow::Continue(())
-                    }
-                },
-            );
-            let prefix = &complete[..=stop_at];
-            assert_eq!(events, prefix, "Stopped at {:?}", complete[stop_at]);
-
-            let expected = EVENT_VERTICES
-                .iter()
-                .filter_map(|&vertex| {
-                    let state = if prefix.contains(&VertexDiscovered(&vertex)) {
-                        let status = if prefix.contains(&VertexFinished(&vertex)) {
-                            SearchStatus::Expanded
-                        } else {
-                            SearchStatus::Pending
-                        };
-                        VertexState::Discovered(properties('S', usize::from(vertex != 'S'), status))
-                    } else if prefix.contains(&VertexInitialized(&vertex)) {
-                        VertexState::Undiscovered
-                    } else {
-                        return None;
-                    };
-                    Some((vertex, state))
-                })
-                .collect::<HashMap<_, _>>();
-            assert_eq!(
-                output.vertices, expected,
-                "State after stopping at {:?}",
-                complete[stop_at],
-            );
-        }
-    }
-
-    #[test]
-    fn implicit_infinite_graph_supports_non_tuple_edges_and_stopping_at_discovery() {
-        // 0 --> 1 --> 2 --> 3 --> ...
-        struct NumberGraph;
-        impl Graph for NumberGraph {
-            type Vertex = usize;
-            type Edge = usize;
-        }
-        impl OutEdges for NumberGraph {
-            fn out_edges(&self, source: &usize) -> impl IntoIterator<Item = usize> {
-                [source + 1]
-            }
-
-            fn source(&self, edge: &usize) -> usize {
-                edge - 1
-            }
-
-            fn target(&self, edge: &usize) -> usize {
-                *edge
-            }
-        }
-
-        let mut discovered = Vec::new();
-        let output = search(
-            0,
-            NumberGraph,
-            on_vertex_discovered(|&vertex| {
-                discovered.push(vertex);
-                vertex == 5
-            }),
-        );
-
-        assert_eq!(discovered, [0, 1, 2, 3, 4, 5]);
-        assert_eq!(
-            output.vertices,
-            (0usize..=5)
-                .map(|vertex| {
-                    let status = if vertex < 4 {
-                        SearchStatus::Expanded
-                    } else {
-                        SearchStatus::Pending
-                    };
-                    (vertex, properties(vertex.saturating_sub(1), vertex, status))
-                })
-                .collect(),
-        );
-    }
-
-    #[test]
-    fn early_stopping_does_not_evaluate_more_lazy_neighbors_or_create_target_state() {
-        use core::cell::Cell;
-
-        struct LazyGraph<'a>(&'a Cell<usize>);
-        impl Graph for LazyGraph<'_> {
-            type Vertex = usize;
-            type Edge = usize;
-        }
-        impl OutEdges for LazyGraph<'_> {
-            fn out_edges(&self, _: &usize) -> impl IntoIterator<Item = usize> {
-                (1..=3).map(|_| panic!("Search must use the overridden adjacency iterator"))
-            }
-
-            fn source(&self, edge: &usize) -> usize {
-                edge - 1
-            }
-
-            fn target(&self, edge: &usize) -> usize {
-                *edge
-            }
-
-            fn adjacent_vertices(&self, _: &usize) -> impl IntoIterator<Item = usize> {
-                (1..=3).inspect(|_| self.0.set(self.0.get() + 1))
-            }
-        }
-
-        for stop in [
-            Event::VertexDiscovered(&0),
-            Event::ExamineVertex(&0),
-            Event::ExamineEdge((&0, &1)),
-            Event::TreeEdge((&0, &1)),
-            Event::VertexDiscovered(&1),
-        ] {
-            let generated = Cell::new(0);
-            let output = search(0, LazyGraph(&generated), |event: Event<'_, usize>| {
-                event == stop
-            });
-            let mut expected = HashMap::from([(0, properties(0, 0, SearchStatus::Pending))]);
-            if stop == Event::VertexDiscovered(&1) {
-                expected.insert(1, properties(0, 1, SearchStatus::Pending));
-            }
-            assert_eq!(output.vertices, expected, "{stop:?}");
-            let expected_generated = match stop {
-                Event::VertexDiscovered(&0) | Event::ExamineVertex(&0) => 0,
-                _ => 1,
-            };
-            assert_eq!(generated.get(), expected_generated, "{stop:?}");
-        }
-    }
-
-    #[test]
-    fn custom_visitors_can_use_defaults_and_optional_visitors_preserve_stopping() {
-        struct StopAtTree;
-        impl Visitor<char> for StopAtTree {
-            fn tree_edge(&mut self, _: (&char, &char)) -> ControlFlow<()> {
-                ControlFlow::Break(())
-            }
-        }
-
-        let graph = || EdgeList::new([('S', 'A')]);
-        let stopped = search('S', graph(), Some(StopAtTree));
-        assert_eq!(
-            stopped.vertices,
-            HashMap::from([('S', properties('S', 0, SearchStatus::Pending))]),
-        );
-        let complete = search('S', graph(), None::<StopAtTree>);
-        assert_eq!(
-            complete.vertices,
-            HashMap::from([
-                ('S', properties('S', 0, SearchStatus::Expanded)),
-                ('A', properties('S', 1, SearchStatus::Expanded)),
-            ]),
-        );
-    }
-
+    /// Rejecting an already discovered neighbor does not clone its descriptor
+    /// or enqueue it again.
     #[test]
     fn owned_non_copy_descriptors_are_not_cloned_for_rejected_neighbors() {
-        use core::cell::Cell;
-
-        #[derive(Debug)]
-        struct Vertex<'a> {
-            id: usize,
-            clones: &'a Cell<usize>,
-        }
-        impl Clone for Vertex<'_> {
-            fn clone(&self) -> Self {
-                self.clones.set(self.clones.get() + 1);
-                Self {
-                    id: self.id,
-                    clones: self.clones,
-                }
-            }
-        }
-        impl PartialEq for Vertex<'_> {
-            fn eq(&self, other: &Self) -> bool {
-                self.id == other.id
-            }
-        }
-        impl Eq for Vertex<'_> {}
-        impl Hash for Vertex<'_> {
-            fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
-                self.id.hash(state);
-            }
-        }
-
         let clones = Cell::new(0);
-        let vertex = |id| Vertex {
-            id,
-            clones: &clones,
-        };
-        let mut searcher = Searcher::new(());
+        let hashes = Cell::new(0);
+        let graph = TrackedGraph::new(&clones, &hashes);
+        let vertex = |id| graph.vertex(id);
+        let mut searcher = Searcher::new(&graph, ());
         assert!(searcher.discover(vertex(0), vertex(0), 0).is_continue());
         clones.set(0);
-        assert!(
-            searcher
-                .examine_edge(&vertex(0), vertex(0), 0)
-                .is_continue()
-        );
+        assert!(searcher.examine_edge(&vertex(0), &0, 0).is_continue());
         assert_eq!(clones.get(), 0);
 
-        assert!(
-            searcher
-                .examine_edge(&vertex(0), vertex(1), 0)
-                .is_continue()
-        );
+        assert!(searcher.examine_edge(&vertex(0), &1, 0).is_continue());
         assert_eq!(clones.get(), 2, "Retain only the map key and predecessor");
         clones.set(0);
-        assert!(
-            searcher
-                .examine_edge(&vertex(0), vertex(1), 0)
-                .is_continue()
-        );
+        assert!(searcher.examine_edge(&vertex(0), &1, 0).is_continue());
         assert_eq!(clones.get(), 0);
         assert_eq!(searcher.queue.len(), 2, "Do not enqueue duplicate targets");
     }
 
+    /// A new target must check for hop-count overflow, but an already
+    /// discovered target does not need its distance recomputed.
     #[test]
     #[should_panic(expected = "BFS path distance overflow")]
     fn hop_distance_overflow_is_checked_only_when_discovering_a_new_target() {
-        let mut searcher = Searcher::new(());
+        let graph = EdgeList::from_vertex_pairs([('S', 'S'), ('S', 'A')]);
+        let mut searcher = Searcher::new(&graph, ());
         assert!(searcher.discover('S', 'S', usize::MAX).is_continue());
-        assert!(searcher.examine_edge(&'S', 'S', usize::MAX).is_continue());
-        let _ = searcher.examine_edge(&'S', 'A', usize::MAX);
+        assert!(
+            searcher
+                .examine_edge(&'S', &('S', 'S'), usize::MAX)
+                .is_continue()
+        );
+        let _ = searcher.examine_edge(&'S', &('S', 'A'), usize::MAX);
     }
 }

@@ -23,14 +23,14 @@ pub use per_event::{
 /// Visitors are highly flexible and can be created from several ergonomic types.
 ///
 /// ## Closures and functions
-/// Any closure or function that accepts [`Event<'_, V>`] can be a visitor:
+/// Any closure or function that accepts [`Event`] can be a visitor:
 ///
 /// ```rust
 /// # use core::ops::ControlFlow;
 /// # use solutions::graph::doc_support::{get_graph, h, w};
 /// # use solutions::graph::astar::{search, Event};
 /// // functions
-/// fn on_event(event: Event<'_, char>) -> ControlFlow<()> {
+/// fn on_event(event: Event<'_, char, (char, char)>) -> ControlFlow<()> {
 ///     if let Event::VertexDiscovered(&'C') = event {
 ///         eprintln!("Path to goal discovered!");
 ///         ControlFlow::Break(())
@@ -48,7 +48,7 @@ pub use per_event::{
 ///     get_graph(),
 ///     h,
 ///     w,
-///     move |event: Event<'_, char>| {
+///     move |event: Event<'_, char, (char, char)>| {
 ///         if let Event::VertexDiscovered(&c) = event && c == goal {
 ///             ControlFlow::Break(())
 ///         } else {
@@ -71,7 +71,7 @@ pub use per_event::{
 ///     get_graph(),
 ///     h,
 ///     w,
-///     |event: Event<'_, char>| eprintln!("Event: {:?}", event),
+///     |event: Event<'_, char, (char, char)>| eprintln!("Event: {:?}", event),
 /// );
 /// ```
 ///
@@ -81,7 +81,7 @@ pub use per_event::{
 /// # use core::ops::ControlFlow;
 /// # use solutions::graph::doc_support::{get_graph, h, w};
 /// # use solutions::graph::astar::{search, Event};
-/// fn stop_when_discovered(goal: char) -> impl Fn(Event<'_, char>) -> bool {
+/// fn stop_when_discovered(goal: char) -> impl Fn(Event<'_, char, (char, char)>) -> bool {
 ///     move |event| matches!(event, Event::VertexDiscovered(&v) if v == goal)
 /// }
 ///
@@ -121,7 +121,7 @@ pub use per_event::{
 /// # use core::ops::ControlFlow;
 /// # use solutions::graph::doc_support::{get_graph, h, w};
 /// # use solutions::graph::astar::{search, Event};
-/// fn log_event(event: Event<'_, char>) {
+/// fn log_event(event: Event<'_, char, (char, char)>) {
 ///     eprintln!("Event: {:?}", event);
 /// }
 ///
@@ -152,7 +152,7 @@ pub use per_event::{
 ///     goal: char,
 /// }
 ///
-/// impl Visitor<char> for MyVisitor {
+/// impl<E> Visitor<char, E> for MyVisitor {
 ///     fn vertex_discovered(&mut self, v: &char) -> ControlFlow<()> {
 ///         if *v == self.goal {
 ///             ControlFlow::Break(())
@@ -170,7 +170,7 @@ pub use per_event::{
 /// );
 /// ```
 #[allow(unused_variables, reason = "default method bodies")]
-pub trait Visitor<V> {
+pub trait Visitor<V, E> {
     /// A `vertex` was initialized during [`super::search_all`]'s upfront enumeration.
     ///
     /// This is never invoked by [`super::search`], which initializes vertex state silently.
@@ -193,27 +193,27 @@ pub trait Visitor<V> {
     }
 
     /// An outbound `edge` of a vertex was examined.
-    fn examine_edge(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn examine_edge(&mut self, edge: &E) -> ControlFlow<()> {
         ControlFlow::Continue(())
     }
 
     /// An `edge` led to a reduced distance to its target.
     ///
     /// Note that this may be called *before* [`Self::vertex_discovered`].
-    fn edge_relaxed(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn edge_relaxed(&mut self, edge: &E) -> ControlFlow<()> {
         ControlFlow::Continue(())
     }
 
     /// An `edge` was examined but did not lead to a reduced distance to its target.
     ///
     /// This is the opposite of [`Self::edge_relaxed`].
-    fn edge_not_relaxed(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn edge_not_relaxed(&mut self, edge: &E) -> ControlFlow<()> {
         ControlFlow::Continue(())
     }
 
     /// The `edge`'s target was on the closed list but was "rediscovered" by a lower-distance path and
     /// has been re-added to the open list.
-    fn target_rediscovered(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn target_rediscovered(&mut self, edge: &E) -> ControlFlow<()> {
         ControlFlow::Continue(())
     }
 
@@ -224,11 +224,11 @@ pub trait Visitor<V> {
 }
 
 /// A no-op visitor that always returns [`ControlFlow::Continue`].
-impl<V> Visitor<V> for () {}
+impl<V, E> Visitor<V, E> for () {}
 
-impl<V, F, R> Visitor<V> for F
+impl<V, E, F, R> Visitor<V, E> for F
 where
-    F: FnMut(Event<'_, V>) -> R,
+    F: FnMut(Event<'_, V, E>) -> R,
     R: IntoControlFlow,
 {
     fn vertex_initialized(&mut self, vertex: &V) -> ControlFlow<()> {
@@ -243,19 +243,19 @@ where
         (self)(Event::ExamineVertex(vertex)).into_control_flow()
     }
 
-    fn examine_edge(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn examine_edge(&mut self, edge: &E) -> ControlFlow<()> {
         (self)(Event::ExamineEdge(edge)).into_control_flow()
     }
 
-    fn edge_relaxed(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn edge_relaxed(&mut self, edge: &E) -> ControlFlow<()> {
         (self)(Event::EdgeRelaxed(edge)).into_control_flow()
     }
 
-    fn edge_not_relaxed(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn edge_not_relaxed(&mut self, edge: &E) -> ControlFlow<()> {
         (self)(Event::EdgeNotRelaxed(edge)).into_control_flow()
     }
 
-    fn target_rediscovered(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn target_rediscovered(&mut self, edge: &E) -> ControlFlow<()> {
         (self)(Event::TargetRediscovered(edge)).into_control_flow()
     }
 
@@ -265,9 +265,9 @@ where
 }
 
 /// When [`Some`], calls the inner [`Visitor`]. When [`None`], returns [`ControlFlow<()>`].
-impl<V, T> Visitor<V> for Option<T>
+impl<V, E, T> Visitor<V, E> for Option<T>
 where
-    T: Visitor<V>,
+    T: Visitor<V, E>,
 {
     fn vertex_initialized(&mut self, vertex: &V) -> ControlFlow<()> {
         match self {
@@ -290,28 +290,28 @@ where
         }
     }
 
-    fn examine_edge(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn examine_edge(&mut self, edge: &E) -> ControlFlow<()> {
         match self {
             Some(visitor) => visitor.examine_edge(edge),
             None => ControlFlow::Continue(()),
         }
     }
 
-    fn edge_relaxed(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn edge_relaxed(&mut self, edge: &E) -> ControlFlow<()> {
         match self {
             Some(visitor) => visitor.edge_relaxed(edge),
             None => ControlFlow::Continue(()),
         }
     }
 
-    fn edge_not_relaxed(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn edge_not_relaxed(&mut self, edge: &E) -> ControlFlow<()> {
         match self {
             Some(visitor) => visitor.edge_not_relaxed(edge),
             None => ControlFlow::Continue(()),
         }
     }
 
-    fn target_rediscovered(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn target_rediscovered(&mut self, edge: &E) -> ControlFlow<()> {
         match self {
             Some(visitor) => visitor.target_rediscovered(edge),
             None => ControlFlow::Continue(()),
@@ -323,5 +323,48 @@ where
             Some(visitor) => visitor.vertex_finished(vertex),
             None => ControlFlow::Continue(()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn none_visitor_continues_at_every_event() {
+        let mut visitor = None::<fn(Event<'_, _, _>)>;
+        assert_eq!(
+            [
+                visitor.vertex_initialized(&'S'),
+                visitor.vertex_discovered(&'S'),
+                visitor.examine_vertex(&'S'),
+                visitor.examine_edge(&('S', 'A')),
+                visitor.edge_relaxed(&('S', 'A')),
+                visitor.edge_not_relaxed(&('S', 'A')),
+                visitor.target_rediscovered(&('S', 'A')),
+                visitor.vertex_finished(&'S'),
+            ],
+            [ControlFlow::Continue(()); _],
+        );
+    }
+
+    #[test]
+    fn some_visitor_calls_inner() {
+        let mut visitor =
+            Some::<fn(Event<'_, _, _>) -> ControlFlow<()>>(|_| ControlFlow::Break(()));
+
+        assert_eq!(
+            [
+                visitor.vertex_initialized(&'S'),
+                visitor.vertex_discovered(&'S'),
+                visitor.examine_vertex(&'S'),
+                visitor.examine_edge(&('S', 'A')),
+                visitor.edge_relaxed(&('S', 'A')),
+                visitor.edge_not_relaxed(&('S', 'A')),
+                visitor.target_rediscovered(&('S', 'A')),
+                visitor.vertex_finished(&'S'),
+            ],
+            [ControlFlow::Break(()); _],
+        );
     }
 }

@@ -4,6 +4,9 @@ mod capabilities;
 mod edge_list;
 mod into_control_flow;
 
+#[cfg(test)]
+mod test_support;
+
 #[doc(hidden)]
 pub mod doc_support;
 

@@ -31,7 +31,7 @@ pub use per_event::{
 /// ```rust
 /// # use solutions::graph::doc_support::get_graph;
 /// # use solutions::graph::bfs::{search, Event};
-/// search('A', get_graph(), |event: Event<'_, char>| {
+/// search('A', get_graph(), |event: Event<'_, char, (char, char)>| {
 ///     matches!(event, Event::VertexDiscovered(&'C'))
 /// });
 /// ```
@@ -53,7 +53,7 @@ pub use per_event::{
 ///
 /// # Custom and optional visitors
 ///
-/// Implement only the events of interest. Any `Option<T: Visitor<V>>` also acts
+/// Implement only the events of interest. Any `Option<T: Visitor<V, E>>` also acts
 /// as a visitor; `None` continues without handling events.
 ///
 /// ```rust
@@ -61,7 +61,7 @@ pub use per_event::{
 /// # use solutions::graph::doc_support::get_graph;
 /// # use solutions::graph::bfs::{search, Visitor};
 /// struct StopAt(char);
-/// impl Visitor<char> for StopAt {
+/// impl<E> Visitor<char, E> for StopAt {
 ///     fn vertex_discovered(&mut self, vertex: &char) -> ControlFlow<()> {
 ///         if *vertex == self.0 {
 ///             ControlFlow::Break(())
@@ -74,7 +74,7 @@ pub use per_event::{
 /// search('A', get_graph(), Some(StopAt('B')));
 /// ```
 #[allow(unused_variables, reason = "default method bodies")]
-pub trait Visitor<V> {
+pub trait Visitor<V, E> {
     /// An enumerated vertex was initialized by [`super::search_all`].
     ///
     /// Not invoked by [`super::search`].
@@ -94,51 +94,51 @@ pub trait Visitor<V> {
         ControlFlow::Continue(())
     }
 
-    /// An outgoing source/target pair is about to be classified.
-    fn examine_edge(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    /// An outgoing edge is about to be classified.
+    fn examine_edge(&mut self, edge: &E) -> ControlFlow<()> {
         ControlFlow::Continue(())
     }
 
     /// The target is undiscovered, and this edge will discover it.
     ///
     /// Invoked before recording properties or changing the target's state.
-    fn tree_edge(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn tree_edge(&mut self, edge: &E) -> ControlFlow<()> {
         ControlFlow::Continue(())
     }
 
     /// The target has already been discovered.
     ///
     /// Followed by [`Self::pending_target`] or [`Self::expanded_target`].
-    fn non_tree_edge(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn non_tree_edge(&mut self, edge: &E) -> ControlFlow<()> {
         ControlFlow::Continue(())
     }
 
     /// A non-tree edge targets a vertex whose expansion is not finished.
     ///
     /// This includes a self-loop on the vertex currently being examined.
-    fn pending_target(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn pending_target(&mut self, edge: &E) -> ControlFlow<()> {
         ControlFlow::Continue(())
     }
 
     /// A non-tree edge targets a fully expanded vertex.
-    fn expanded_target(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn expanded_target(&mut self, edge: &E) -> ControlFlow<()> {
         ControlFlow::Continue(())
     }
 
-    /// All outgoing adjacency entries were examined and the vertex became expanded.
+    /// All outgoing edges were examined and the vertex became expanded.
     fn vertex_finished(&mut self, vertex: &V) -> ControlFlow<()> {
         ControlFlow::Continue(())
     }
 }
 
 /// A no-op visitor that always returns [`ControlFlow::Continue`].
-impl<V> Visitor<V> for () {}
+impl<V, E> Visitor<V, E> for () {}
 
 /// Invokes the callback with the corresponding [`Event`] and converts its return
 /// value through [`IntoControlFlow`].
-impl<V, F, R> Visitor<V> for F
+impl<V, E, F, R> Visitor<V, E> for F
 where
-    F: FnMut(Event<'_, V>) -> R,
+    F: FnMut(Event<'_, V, E>) -> R,
     R: IntoControlFlow,
 {
     fn vertex_initialized(&mut self, vertex: &V) -> ControlFlow<()> {
@@ -153,23 +153,23 @@ where
         (self)(Event::ExamineVertex(vertex)).into_control_flow()
     }
 
-    fn examine_edge(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn examine_edge(&mut self, edge: &E) -> ControlFlow<()> {
         (self)(Event::ExamineEdge(edge)).into_control_flow()
     }
 
-    fn tree_edge(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn tree_edge(&mut self, edge: &E) -> ControlFlow<()> {
         (self)(Event::TreeEdge(edge)).into_control_flow()
     }
 
-    fn non_tree_edge(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn non_tree_edge(&mut self, edge: &E) -> ControlFlow<()> {
         (self)(Event::NonTreeEdge(edge)).into_control_flow()
     }
 
-    fn pending_target(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn pending_target(&mut self, edge: &E) -> ControlFlow<()> {
         (self)(Event::PendingTarget(edge)).into_control_flow()
     }
 
-    fn expanded_target(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn expanded_target(&mut self, edge: &E) -> ControlFlow<()> {
         (self)(Event::ExpandedTarget(edge)).into_control_flow()
     }
 
@@ -179,7 +179,7 @@ where
 }
 
 /// When [`Some`], calls the inner [`Visitor`]. When [`None`], returns [`ControlFlow::Continue`].
-impl<V, T: Visitor<V>> Visitor<V> for Option<T> {
+impl<V, E, T: Visitor<V, E>> Visitor<V, E> for Option<T> {
     fn vertex_initialized(&mut self, vertex: &V) -> ControlFlow<()> {
         match self {
             Some(visitor) => visitor.vertex_initialized(vertex),
@@ -201,35 +201,35 @@ impl<V, T: Visitor<V>> Visitor<V> for Option<T> {
         }
     }
 
-    fn examine_edge(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn examine_edge(&mut self, edge: &E) -> ControlFlow<()> {
         match self {
             Some(visitor) => visitor.examine_edge(edge),
             None => ControlFlow::Continue(()),
         }
     }
 
-    fn tree_edge(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn tree_edge(&mut self, edge: &E) -> ControlFlow<()> {
         match self {
             Some(visitor) => visitor.tree_edge(edge),
             None => ControlFlow::Continue(()),
         }
     }
 
-    fn non_tree_edge(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn non_tree_edge(&mut self, edge: &E) -> ControlFlow<()> {
         match self {
             Some(visitor) => visitor.non_tree_edge(edge),
             None => ControlFlow::Continue(()),
         }
     }
 
-    fn pending_target(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn pending_target(&mut self, edge: &E) -> ControlFlow<()> {
         match self {
             Some(visitor) => visitor.pending_target(edge),
             None => ControlFlow::Continue(()),
         }
     }
 
-    fn expanded_target(&mut self, edge: (&V, &V)) -> ControlFlow<()> {
+    fn expanded_target(&mut self, edge: &E) -> ControlFlow<()> {
         match self {
             Some(visitor) => visitor.expanded_target(edge),
             None => ControlFlow::Continue(()),
@@ -241,5 +241,49 @@ impl<V, T: Visitor<V>> Visitor<V> for Option<T> {
             Some(visitor) => visitor.vertex_finished(vertex),
             None => ControlFlow::Continue(()),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn none_visitor_continues_at_every_event() {
+        let mut visitor = None::<fn(Event<'_, _, _>)>;
+        assert_eq!(
+            [
+                visitor.vertex_initialized(&'S'),
+                visitor.vertex_discovered(&'S'),
+                visitor.examine_vertex(&'S'),
+                visitor.examine_edge(&1),
+                visitor.tree_edge(&1),
+                visitor.non_tree_edge(&1),
+                visitor.pending_target(&1),
+                visitor.expanded_target(&1),
+                visitor.vertex_finished(&'S'),
+            ],
+            [ControlFlow::Continue(()); _],
+        );
+    }
+
+    #[test]
+    fn some_visitor_calls_inner() {
+        let mut visitor =
+            Some::<fn(Event<'_, _, _>) -> ControlFlow<()>>(|_| ControlFlow::Break(()));
+        assert_eq!(
+            [
+                visitor.vertex_initialized(&'S'),
+                visitor.vertex_discovered(&'S'),
+                visitor.examine_vertex(&'S'),
+                visitor.examine_edge(&1),
+                visitor.tree_edge(&1),
+                visitor.non_tree_edge(&1),
+                visitor.pending_target(&1),
+                visitor.expanded_target(&1),
+                visitor.vertex_finished(&'S'),
+            ],
+            [ControlFlow::Break(()); _],
+        );
     }
 }

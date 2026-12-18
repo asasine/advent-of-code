@@ -57,7 +57,7 @@ struct Racetrack {
 impl FromStr for Racetrack {
     type Err = String;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
-        let grid = s.parse::<Grid<Cell>>()?;
+        let grid = s.parse::<Grid<Cell>>().map_err(|e| e.to_string())?;
         debug!(
             "Grid is {}x{}",
             grid.extent().width(),
@@ -174,35 +174,24 @@ impl Racetrack {
 
 #[derive(ParseChar)]
 enum TrackType {
-    #[char('S')]
+    #[pattern('S')]
     Start,
-    #[char('E')]
+    #[pattern('E')]
     End,
-    #[char('.')]
+    #[pattern('.')]
     Track,
 }
 
+#[derive(ParseChar)]
 enum Cell {
     Track(TrackType),
+    #[pattern('#')]
     Wall,
 }
 
 impl Cell {
     fn is_track(&self) -> bool {
         matches!(self, Cell::Track(_))
-    }
-}
-
-impl TryFrom<char> for Cell {
-    type Error = char;
-    fn try_from(value: char) -> Result<Self, Self::Error> {
-        if let Ok(track_type) = value.try_into() {
-            Ok(Cell::Track(track_type))
-        } else if value == '#' {
-            Ok(Cell::Wall)
-        } else {
-            Err(value)
-        }
     }
 }
 

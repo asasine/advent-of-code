@@ -1,5 +1,11 @@
-error: expected exactly one #[char('c')] attribute
+error: expected at most one #[pattern(...)] attribute
  --> tests/ui/duplicate_attributes.rs:6:5
   |
-6 |     #[char('#')]
-  |     ^^^^^^^^^^^^
+6 |     #[pattern('#')]
+  |     ^^^^^^^^^^^^^^^
+
+error: expected at most one #[pattern(...)] attribute
+  --> tests/ui/duplicate_attributes.rs:13:5
+   |
+13 |     #[pattern('0'..='9')]
+   |     ^^^^^^^^^^^^^^^^^^^^^

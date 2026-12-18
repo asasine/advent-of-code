@@ -77,9 +77,9 @@ fn count_neighborhood_rolls(grid: &Grid<Cell>, coordinate: &Coordinate) -> usize
 
 #[derive(Debug, Clone, Copy, ParseChar)]
 enum Cell {
-    #[char('.')]
+    #[pattern('.')]
     Empty,
-    #[char('@')]
+    #[pattern('@')]
     RollOfPaper,
 }
 

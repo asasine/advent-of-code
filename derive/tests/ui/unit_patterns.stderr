@@ -1,0 +1,17 @@
+error: unit variants require a single character literal for Display
+ --> tests/ui/unit_patterns.rs:5:15
+  |
+5 |     #[pattern('a'..='z')]
+  |               ^^^^^^^^^
+
+error: unit variants require a single character literal for Display
+  --> tests/ui/unit_patterns.rs:11:15
+   |
+11 |     #[pattern('a' | 'b')]
+   |               ^^^^^^^^^
+
+error: unit variants require a single character literal for Display
+  --> tests/ui/unit_patterns.rs:17:15
+   |
+17 |     #[pattern(_)]
+   |               ^

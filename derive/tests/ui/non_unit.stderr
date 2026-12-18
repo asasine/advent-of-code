@@ -1,11 +1,29 @@
-error: ParseChar requires unit variants
- --> tests/ui/non_unit.rs:6:9
+error: ParseChar requires unit or single-field variants
+ --> tests/ui/non_unit.rs:5:9
   |
-6 |     Path(u8),
-  |         ^^^^
+5 |     Pair(u8, u8),
+  |         ^^^^^^^^
 
-error: ParseChar requires unit variants
-  --> tests/ui/non_unit.rs:12:10
+error: ParseChar requires unit or single-field variants
+  --> tests/ui/non_unit.rs:10:10
    |
-12 |     Path { value: u8 },
-   |          ^^^^^^^^^^^^^
+10 |     Pair { first: u8, second: u8 },
+   |          ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+error: ParseChar requires unit or single-field variants
+  --> tests/ui/non_unit.rs:15:10
+   |
+15 |     Empty(),
+   |          ^^
+
+error: ParseChar requires unit or single-field variants
+  --> tests/ui/non_unit.rs:20:11
+   |
+20 |     Empty {},
+   |           ^^
+
+error: #[pattern(...)] must be placed on a variant
+  --> tests/ui/non_unit.rs:25:11
+   |
+25 |     Inner(#[pattern('.')] u8),
+   |           ^^^^^^^^^^^^^^^

@@ -118,8 +118,8 @@ enum ParseInstructionError {
     MissingConditionPrefix(String),
     #[error("Missing the condition operand: \"{0}\"")]
     MissingConditionOperand(String),
-    #[error("Invalid condition operand: '{0}'")]
-    InvalidConditionOperand(char),
+    #[error("Invalid condition operand: {0}")]
+    InvalidConditionOperand(#[source] ParseOperandError),
 }
 
 impl FromStr for Instruction {
@@ -291,9 +291,9 @@ impl Display for Condition {
 
 #[derive(Debug, ParseChar)]
 enum Operand {
-    #[char('<')]
+    #[pattern('<')]
     Less,
-    #[char('>')]
+    #[pattern('>')]
     Greater,
 }
 

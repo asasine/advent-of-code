@@ -34,17 +34,17 @@ fn main() {
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, ParseChar)]
 enum Waypoint {
-    #[char('r')]
+    #[pattern('r')]
     Red,
-    #[char('o')]
+    #[pattern('o')]
     Orange,
-    #[char('y')]
+    #[pattern('y')]
     Yellow,
-    #[char('g')]
+    #[pattern('g')]
     Green,
-    #[char('b')]
+    #[pattern('b')]
     Blue,
-    #[char('v')]
+    #[pattern('v')]
     Violet,
 }
 

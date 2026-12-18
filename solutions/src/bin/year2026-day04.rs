@@ -28,48 +28,26 @@ fn part2(input: &str) -> usize {
 
 #[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, ParseChar)]
 enum Color {
-    #[char('r')]
+    #[pattern('r')]
     Red,
-    #[char('o')]
+    #[pattern('o')]
     Orange,
-    #[char('y')]
+    #[pattern('y')]
     Yellow,
-    #[char('g')]
+    #[pattern('g')]
     Green,
-    #[char('b')]
+    #[pattern('b')]
     Blue,
-    #[char('v')]
+    #[pattern('v')]
     Violet,
 }
 
-#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash)]
+#[derive(Debug, Copy, Clone, PartialEq, Eq, Hash, ParseChar)]
 enum InputColor {
     /// An illegible color.
+    #[pattern('?')]
     Any,
     Color(Color),
-}
-
-impl TryFrom<char> for InputColor {
-    type Error = char;
-
-    fn try_from(value: char) -> Result<Self, Self::Error> {
-        if let Ok(color) = value.try_into() {
-            Ok(InputColor::Color(color))
-        } else if value == '?' {
-            Ok(InputColor::Any)
-        } else {
-            Err(value)
-        }
-    }
-}
-
-impl std::fmt::Display for InputColor {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            InputColor::Any => write!(f, "?"),
-            InputColor::Color(color) => write!(f, "{}", color),
-        }
-    }
 }
 
 impl InputColor {

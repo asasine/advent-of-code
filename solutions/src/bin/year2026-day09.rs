@@ -2,7 +2,8 @@
 //!
 //! https://adventofcode.com/2026/day/9
 
-use core::{fmt::Display, str::FromStr};
+use core::str::FromStr;
+use derive::ParseChar;
 use itertools::Itertools;
 use solutions::grid::{Coordinate, Four, Grid};
 use tracing::{debug, instrument, trace};
@@ -120,53 +121,28 @@ impl Mainboard {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, ParseChar)]
 enum Cell {
-    /// `#`
+    #[pattern('#')]
     Obstruction,
-    /// `.`
+    #[pattern('.')]
     Damaged,
     Trace(Trace),
 }
 
-impl TryFrom<char> for Cell {
-    type Error = char;
-
-    fn try_from(value: char) -> Result<Self, Self::Error> {
-        use Cell::*;
-        Ok(match value {
-            '#' => Obstruction,
-            '.' => Damaged,
-            value => Trace(value.try_into()?),
-        })
-    }
-}
-
-impl Display for Cell {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let c: &dyn Display = match self {
-            Self::Obstruction => &'#',
-            Self::Damaged => &'.',
-            Self::Trace(trace) => trace,
-        };
-
-        c.fmt(f)
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, ParseChar)]
 enum Trace {
-    /// `|`
+    #[pattern('|')]
     Vertical,
-    /// `-`
+    #[pattern('-')]
     Horizontal,
-    /// `F`
+    #[pattern('F')]
     BelowRight,
-    /// `7`
+    #[pattern('7')]
     BelowLeft,
-    /// `L`
+    #[pattern('L')]
     AboveRight,
-    /// `J`
+    #[pattern('J')]
     AboveLeft,
 }
 
@@ -247,37 +223,6 @@ impl Trace {
             } => Ok(Trace::Horizontal),
             _ => Err(()),
         }
-    }
-}
-
-impl TryFrom<char> for Trace {
-    type Error = char;
-    fn try_from(value: char) -> Result<Self, Self::Error> {
-        use Trace::*;
-        match value {
-            '|' => Ok(Vertical),
-            '-' => Ok(Horizontal),
-            'F' => Ok(BelowRight),
-            '7' => Ok(BelowLeft),
-            'L' => Ok(AboveRight),
-            'J' => Ok(AboveLeft),
-            value => Err(value),
-        }
-    }
-}
-
-impl Display for Trace {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let c = match self {
-            Self::Vertical => '|',
-            Self::Horizontal => '-',
-            Self::BelowRight => 'F',
-            Self::BelowLeft => '7',
-            Self::AboveRight => 'L',
-            Self::AboveLeft => 'J',
-        };
-
-        c.fmt(f)
     }
 }
 

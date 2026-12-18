@@ -5,6 +5,7 @@
 use core::fmt;
 use std::collections::{HashMap, HashSet};
 
+use derive::ParseChar;
 use itertools::Itertools;
 use nalgebra::Point2;
 
@@ -35,14 +36,27 @@ fn part2(input: &str) -> usize {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 struct Frequency(char);
 
+impl TryFrom<char> for Frequency {
+    type Error = char;
+
+    fn try_from(value: char) -> Result<Self, Self::Error> {
+        if let '0'..='9' | 'A'..='Z' | 'a'..='z' = value {
+            Ok(Frequency(value))
+        } else {
+            Err(value)
+        }
+    }
+}
+
 impl fmt::Display for Frequency {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         write!(f, "{}", self.0)
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, ParseChar)]
 enum Cell {
+    #[pattern('.')]
     Empty,
     Antenna(Frequency),
 }
@@ -50,26 +64,6 @@ enum Cell {
 impl Cell {
     fn is_antenna(&self) -> bool {
         matches!(self, Cell::Antenna(_))
-    }
-}
-
-impl TryFrom<char> for Cell {
-    type Error = char;
-    fn try_from(c: char) -> Result<Self, Self::Error> {
-        match c {
-            '.' => Ok(Cell::Empty),
-            '0'..='9' | 'A'..='Z' | 'a'..='z' => Ok(Cell::Antenna(Frequency(c))),
-            _ => Err(c),
-        }
-    }
-}
-
-impl fmt::Display for Cell {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        match self {
-            Cell::Empty => write!(f, "."),
-            Cell::Antenna(c) => write!(f, "{}", c),
-        }
     }
 }
 

@@ -1,9 +1,9 @@
 use derive::ParseChar;
 
 #[derive(ParseChar)]
-#[char('.')]
+#[pattern('.')]
 enum Cell {
-    #[char('.')]
+    #[pattern('.')]
     Path,
 }
 

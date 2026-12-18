@@ -2,7 +2,7 @@ use derive::ParseChar;
 
 #[derive(ParseChar)]
 enum Cell {
-    #[char('.')]
+    #[pattern('.')]
     Path,
     Wall,
 }

@@ -1,0 +1,11 @@
+error: nested variant name is reserved for the generated parsing error
+ --> tests/ui/reserved_error_variants.rs:5:5
+  |
+5 |     Unrecognized(char),
+  |     ^^^^^^^^^^^^
+
+error: nested variant name is reserved for the generated parsing error
+  --> tests/ui/reserved_error_variants.rs:10:5
+   |
+10 |     AllFailed(char),
+   |     ^^^^^^^^^

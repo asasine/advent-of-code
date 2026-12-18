@@ -2,9 +2,9 @@ use derive::ParseChar;
 
 #[derive(ParseChar)]
 enum Cell {
-    #[char('.')]
+    #[pattern('.')]
     Path,
-    #[char('\u{2e}')]
+    #[pattern('\u{2e}')]
     Wall,
 }
 

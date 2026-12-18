@@ -46,20 +46,20 @@ fn main() {
 
 #[derive(ParseChar)]
 enum Cell {
-    #[char('S')]
+    #[pattern('S')]
     Start,
-    #[char('E')]
+    #[pattern('E')]
     End,
-    #[char('#')]
+    #[pattern('#')]
     Wall,
-    #[char('.')]
+    #[pattern('.')]
     Open,
 }
 
 struct Maze(Grid<Cell>);
 
 impl FromStr for Maze {
-    type Err = String;
+    type Err = ParseCellError;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let grid = Grid::from_str(s)?;
         Ok(Self(grid))

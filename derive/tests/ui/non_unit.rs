@@ -1,15 +1,28 @@
 use derive::ParseChar;
 
 #[derive(ParseChar)]
-enum Tuple {
-    #[char('.')]
-    Path(u8),
+enum MultipleTuple {
+    Pair(u8, u8),
 }
 
 #[derive(ParseChar)]
-enum Named {
-    #[char('.')]
-    Path { value: u8 },
+enum MultipleNamed {
+    Pair { first: u8, second: u8 },
+}
+
+#[derive(ParseChar)]
+enum EmptyTuple {
+    Empty(),
+}
+
+#[derive(ParseChar)]
+enum EmptyNamed {
+    Empty {},
+}
+
+#[derive(ParseChar)]
+enum FieldAttribute {
+    Inner(#[pattern('.')] u8),
 }
 
 fn main() {}

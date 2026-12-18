@@ -1,5 +1,5 @@
 error: duplicate character in ParseChar enum
- --> tests/ui/duplicate_characters.rs:7:12
+ --> tests/ui/duplicate_characters.rs:7:15
   |
-7 |     #[char('\u{2e}')]
-  |            ^^^^^^^^
+7 |     #[pattern('\u{2e}')]
+  |               ^^^^^^^^

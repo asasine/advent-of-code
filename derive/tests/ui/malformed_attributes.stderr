@@ -1,29 +1,29 @@
-error: expected attribute arguments in parentheses: #[char(...)]
+error: expected attribute arguments in parentheses: #[pattern(...)]
  --> tests/ui/malformed_attributes.rs:5:7
   |
-5 |     #[char]
-  |       ^^^^
+5 |     #[pattern]
+  |       ^^^^^^^
 
-error: expected parentheses: #[char(...)]
-  --> tests/ui/malformed_attributes.rs:11:12
+error: expected parentheses: #[pattern(...)]
+  --> tests/ui/malformed_attributes.rs:11:15
    |
-11 |     #[char = '.']
-   |            ^
+11 |     #[pattern = '.']
+   |               ^
 
-error: unexpected end of input, expected character literal
-  --> tests/ui/malformed_attributes.rs:17:12
+error: unexpected end of input, expected one of: identifier, `::`, `<`, `_`, literal, `const`, `ref`, `mut`, `&`, parentheses, square brackets, `..`, `const`
+  --> tests/ui/malformed_attributes.rs:17:15
    |
-17 |     #[char()]
-   |            ^
+17 |     #[pattern()]
+   |               ^
 
-error: expected character literal
-  --> tests/ui/malformed_attributes.rs:23:12
+error: unit variants require a single character literal for Display
+  --> tests/ui/malformed_attributes.rs:23:15
    |
-23 |     #[char(".")]
-   |            ^^^
+23 |     #[pattern(".")]
+   |               ^^^
 
 error: unexpected token
-  --> tests/ui/malformed_attributes.rs:29:15
+  --> tests/ui/malformed_attributes.rs:29:18
    |
-29 |     #[char('.', '#')]
-   |               ^
+29 |     #[pattern('.', '#')]
+   |                  ^

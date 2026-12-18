@@ -202,9 +202,9 @@ impl TryFrom<char> for Number {
 
 #[derive(ParseChar)]
 enum Op {
-    #[char('+')]
+    #[pattern('+')]
     Add,
-    #[char('*')]
+    #[pattern('*')]
     Mul,
 }
 

@@ -1,5 +1,5 @@
-error: #[char('c')] must be placed on a variant
+error: #[pattern(...)] must be placed on a variant
  --> tests/ui/invalid_attribute_location.rs:4:1
   |
-4 | #[char('.')]
-  | ^^^^^^^^^^^^
+4 | #[pattern('.')]
+  | ^^^^^^^^^^^^^^^

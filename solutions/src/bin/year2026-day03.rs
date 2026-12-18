@@ -26,7 +26,7 @@ fn part2(input: &str) -> usize {
 struct Forest(Grid<Cell>);
 
 impl FromStr for Forest {
-    type Err = char;
+    type Err = ParseCellError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         Ok(Self(s.parse()?))
@@ -127,9 +127,9 @@ impl Forest {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, ParseChar)]
 enum Cell {
-    #[char('#')]
+    #[pattern('#')]
     Tree,
-    #[char('.')]
+    #[pattern('.')]
     Ground,
 }
 

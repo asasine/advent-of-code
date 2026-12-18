@@ -34,17 +34,17 @@ fn main() {
 
 #[derive(Debug, Clone, Copy, ParseChar)]
 enum Cell {
-    #[char('.')]
+    #[pattern('.')]
     Empty,
-    #[char('O')]
+    #[pattern('O')]
     Box,
-    #[char('[')]
+    #[pattern('[')]
     LeftBox,
-    #[char(']')]
+    #[pattern(']')]
     RightBox,
-    #[char('#')]
+    #[pattern('#')]
     Wall,
-    #[char('@')]
+    #[pattern('@')]
     Robot,
 }
 
@@ -52,7 +52,7 @@ enum Cell {
 struct WarehouseGrid(Grid<Cell>);
 
 impl FromStr for WarehouseGrid {
-    type Err = char;
+    type Err = ParseCellError;
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let grid = Grid::from_str(s)?;
         Ok(Self(grid))
@@ -277,7 +277,7 @@ impl FromStr for Warehouse {
             .split_once(section_break.as_str())
             .ok_or("Input does not contain a section break")?;
 
-        let grid = WarehouseGrid::from_str(grid)?;
+        let grid = WarehouseGrid::from_str(grid).map_err(|error| error.to_string())?;
         let moves = moves
             .chars()
             .filter(|c| !c.is_whitespace())

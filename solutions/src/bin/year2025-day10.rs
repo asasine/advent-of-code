@@ -3,6 +3,7 @@
 //! https://adventofcode.com/2025/day/10
 
 use core::{fmt::Display, num::ParseIntError, str::FromStr};
+use derive::ParseChar;
 use itertools::Itertools;
 use std::collections::{HashMap, HashSet, VecDeque};
 use tracing::{instrument, trace, warn};
@@ -41,12 +42,11 @@ fn main() {
 }
 
 /// An individual indicator light, either on or off.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, ParseChar)]
 enum IndicatorLight {
-    /// `#`
+    #[pattern('#')]
     On,
-
-    /// `.`
+    #[pattern('.')]
     Off,
 }
 
@@ -57,27 +57,6 @@ impl IndicatorLight {
             IndicatorLight::On => IndicatorLight::Off,
             IndicatorLight::Off => IndicatorLight::On,
         };
-    }
-}
-
-impl TryFrom<char> for IndicatorLight {
-    type Error = ();
-
-    fn try_from(value: char) -> Result<Self, Self::Error> {
-        match value {
-            '#' => Ok(IndicatorLight::On),
-            '.' => Ok(IndicatorLight::Off),
-            _ => Err(()),
-        }
-    }
-}
-
-impl Display for IndicatorLight {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            IndicatorLight::On => write!(f, "#"),
-            IndicatorLight::Off => write!(f, "."),
-        }
     }
 }
 
@@ -112,11 +91,12 @@ impl IndicatorLights {
 }
 
 impl FromStr for IndicatorLights {
-    type Err = ();
+    type Err = ParseIndicatorLightError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         let s = s.trim().trim_start_matches('[').trim_end_matches(']');
         let lights = s.chars().map(TryFrom::try_from).try_collect()?;
+
         Ok(IndicatorLights(lights))
     }
 }
@@ -386,7 +366,7 @@ impl FromStr for Machine {
         let joltages = &s[joltages_start..];
 
         Ok(Machine {
-            required_indicator_lights: lights.parse()?,
+            required_indicator_lights: lights.parse().map_err(|_| ())?,
             buttons: buttons.parse().map_err(|_| ())?,
             joltages_requirements: joltages.parse().map_err(|_| ())?,
         })

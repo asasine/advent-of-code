@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
+use derive::ParseChar;
 use solutions::grid::{Coordinate, Direction, Grid};
 use tracing::{instrument, trace};
 
@@ -106,24 +107,14 @@ fn simulate(
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ParseChar)]
 enum Cell {
+    #[pattern('.')]
     Empty,
+    #[pattern('S')]
     Start,
+    #[pattern('^')]
     Splitter,
-}
-
-impl TryFrom<char> for Cell {
-    type Error = ();
-
-    fn try_from(value: char) -> Result<Self, Self::Error> {
-        match value {
-            '.' => Ok(Self::Empty),
-            'S' => Ok(Self::Start),
-            '^' => Ok(Self::Splitter),
-            _ => Err(()),
-        }
-    }
 }
 
 #[cfg(test)]

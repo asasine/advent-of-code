@@ -361,7 +361,7 @@ impl Display for Regions {
 }
 
 impl FromStr for Region {
-    type Err = char;
+    type Err = ParseCellError;
 
     fn from_str(s: &str) -> Result<Self, Self::Err> {
         Ok(Self(s.parse()?))
@@ -376,13 +376,13 @@ impl Display for Region {
 
 #[derive(ParseChar, Debug, Clone, Copy, PartialEq, Eq, Hash)]
 enum Cell {
-    #[char('.')]
+    #[pattern('.')]
     Path,
-    #[char('#')]
+    #[pattern('#')]
     Crystal,
-    #[char('@')]
+    #[pattern('@')]
     Robot,
-    #[char('S')]
+    #[pattern('S')]
     Shelter,
 }
 

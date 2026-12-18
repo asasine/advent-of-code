@@ -96,9 +96,9 @@ impl Present {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, ParseChar)]
 enum Cell {
-    #[char('.')]
+    #[pattern('.')]
     Empty,
-    #[char('#')]
+    #[pattern('#')]
     Occupied,
 }
 
@@ -107,7 +107,7 @@ mod parse {
 
     #![expect(dead_code, reason = "derive(Debug) errors used for parsing")]
 
-    use super::{Cell, Input, Present, Presents, Tree, Trees};
+    use super::{Input, Present, Presents, Tree, Trees};
     use core::{num::ParseIntError, str::FromStr};
     use itertools::Itertools;
     use solutions::iter::IteratorExt;
@@ -244,7 +244,7 @@ mod parse {
     pub enum PresentParseError {
         CannotFindGrid,
         CannotParseIndex(ParseIntError),
-        InvalidCell(char),
+        InvalidCell(super::ParseCellError),
     }
 
     impl FromStr for Present {
@@ -272,7 +272,7 @@ mod parse {
 mod display {
     //! Implementations of [`core::fmt::Display`] for this day's problem.
 
-    use super::{Cell, Input, Present, Presents, Tree, Trees};
+    use super::{Input, Present, Presents, Tree, Trees};
     use core::fmt::{self, Display};
 
     impl Display for Input {

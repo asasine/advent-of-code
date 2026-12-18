@@ -2,31 +2,31 @@ use derive::ParseChar;
 
 #[derive(ParseChar)]
 enum Bare {
-    #[char]
+    #[pattern]
     Path,
 }
 
 #[derive(ParseChar)]
 enum NameValue {
-    #[char = '.']
+    #[pattern = '.']
     Path,
 }
 
 #[derive(ParseChar)]
 enum Empty {
-    #[char()]
+    #[pattern()]
     Path,
 }
 
 #[derive(ParseChar)]
 enum StringLiteral {
-    #[char(".")]
+    #[pattern(".")]
     Path,
 }
 
 #[derive(ParseChar)]
 enum MultipleCharacters {
-    #[char('.', '#')]
+    #[pattern('.', '#')]
     Path,
 }
 

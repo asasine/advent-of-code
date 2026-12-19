@@ -1,4 +1,5 @@
-use itertools::iproduct;
+use core::{iter::Map, ops::RangeInclusive};
+use itertools::{Itertools, Product};
 
 use super::Coordinate;
 
@@ -78,10 +79,37 @@ impl Rectangle {
     }
 
     /// Returns an iterator over the coordinates in this rectangle.
-    pub fn grid_iter(&self) -> impl Iterator<Item = Coordinate> {
-        let xs = self.a.x..=self.b.x;
-        let ys = self.a.y..=self.b.y;
-        iproduct!(xs, ys).map(|(x, y)| Coordinate { x, y })
+    pub fn grid_iter(&self) -> GridIter {
+        GridIter::new(self)
+    }
+}
+
+#[derive(Debug)]
+pub struct GridIter {
+    iter: Map<
+        Product<RangeInclusive<usize>, RangeInclusive<usize>>,
+        fn((usize, usize)) -> Coordinate,
+    >,
+}
+
+impl GridIter {
+    fn new(Rectangle { a, b }: &Rectangle) -> Self {
+        let xs = a.x..=b.x;
+        let ys = a.y..=b.y;
+        Self {
+            iter: xs
+                .into_iter()
+                .cartesian_product(ys)
+                .map(|(x, y)| Coordinate { x, y }),
+        }
+    }
+}
+
+impl Iterator for GridIter {
+    type Item = Coordinate;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        self.iter.next()
     }
 }
 

@@ -10,7 +10,7 @@ mod step;
 
 pub use coordinate::{Coordinate, TryMoveByError};
 pub use direction::Direction;
-pub use grid::Grid;
+pub use grid::{EnumerateOver, Grid};
 pub use line::Line;
 pub use neighborhood::Four;
 pub use rectangle::Rectangle;

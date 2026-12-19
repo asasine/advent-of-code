@@ -1,5 +1,7 @@
 //! Solutions to the Advent of Code puzzles.
 
+#![feature(try_trait_v2, try_trait_v2_residual)]
+
 use core::fmt;
 use std::io::IsTerminal;
 use tracing::{Level, instrument, subscriber};

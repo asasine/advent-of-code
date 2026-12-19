@@ -1,7 +1,10 @@
 //! A [`Grid`] of things.
 
 use super::{Coordinate, Rectangle};
-use core::{fmt::Display, str::FromStr};
+use core::{
+    fmt::{self, Debug, Display},
+    str::FromStr,
+};
 
 /// A grid of cells.
 ///
@@ -103,39 +106,34 @@ impl<T> Grid<T> {
 
     /// Enumerate the cells in the grid.
     pub fn enumerate(&self) -> impl Iterator<Item = (Coordinate, &T)> {
-        self.cells
-            .iter()
-            .enumerate()
-            .map(|(y, row)| {
-                row.iter()
-                    .enumerate()
-                    .map(move |(x, t)| (Coordinate { x, y }, t))
-            })
-            .flatten()
+        enumerate(&self.cells)
     }
 
     /// Enumerate the mutable cells in the grid.
     pub fn enumerate_mut(&mut self) -> impl Iterator<Item = (Coordinate, &mut T)> {
-        self.cells
-            .iter_mut()
-            .enumerate()
-            .map(|(y, row)| {
-                row.iter_mut()
-                    .enumerate()
-                    .map(move |(x, t)| (Coordinate { x, y }, t))
-            })
-            .flatten()
+        enumerate(&mut self.cells)
     }
 
     /// Enumerate over the cells for the in-bound `coordinates` of the given iterator.
-    pub fn enumerater_over(
-        &self,
-        coordinates: impl IntoIterator<Item = Coordinate>,
-    ) -> impl Iterator<Item = (Coordinate, &T)> {
-        coordinates
-            .into_iter()
-            .filter_map(move |c| self.get(c).map(|t| (c, t)))
+    pub fn enumerate_over<I>(&self, coordinates: I) -> EnumerateOver<'_, T, I::IntoIter>
+    where
+        I: IntoIterator<Item = Coordinate>,
+    {
+        EnumerateOver {
+            grid: self,
+            coordinates: coordinates.into_iter(),
+        }
     }
+}
+
+fn enumerate<Row: IntoIterator>(
+    rows: impl IntoIterator<Item = Row>,
+) -> impl Iterator<Item = (Coordinate, Row::Item)> {
+    rows.into_iter().enumerate().flat_map(|(y, row)| {
+        row.into_iter()
+            .enumerate()
+            .map(move |(x, cell)| (Coordinate { x, y }, cell))
+    })
 }
 
 impl<T: Display> Display for Grid<T> {
@@ -148,6 +146,31 @@ impl<T: Display> Display for Grid<T> {
         }
 
         Ok(())
+    }
+}
+
+/// Iterates over the requested coordinates and their in-bounds grid cells.
+///
+/// See [`Grid::enumerate_over`]
+pub struct EnumerateOver<'g, T, I> {
+    grid: &'g Grid<T>,
+    coordinates: I,
+}
+
+impl<T, I: Debug> Debug for EnumerateOver<'_, T, I> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("EnumerateOver")
+            .field("coordinates", &self.coordinates)
+            .finish_non_exhaustive()
+    }
+}
+
+impl<'g, T, I: Iterator<Item = Coordinate>> Iterator for EnumerateOver<'g, T, I> {
+    type Item = (Coordinate, &'g T);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let grid = self.grid;
+        self.coordinates.find_map(|c| grid.get(c).map(|t| (c, t)))
     }
 }
 
@@ -287,7 +310,7 @@ GHI"#,
     }
 
     #[test]
-    fn enumerater_over() {
+    fn enumerate_over() {
         let grid = grid();
 
         let coords = vec![
@@ -297,7 +320,7 @@ GHI"#,
             Coordinate { x: 3, y: 3 }, // out of bounds
         ];
 
-        let mut iter = grid.enumerater_over(coords);
+        let mut iter = grid.enumerate_over(coords);
         assert_eq!(iter.next(), Some((Coordinate { x: 0, y: 0 }, &1)));
         assert_eq!(iter.next(), Some((Coordinate { x: 1, y: 1 }, &5)));
         assert_eq!(iter.next(), Some((Coordinate { x: 2, y: 2 }, &9)));

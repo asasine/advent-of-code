@@ -92,7 +92,7 @@ impl Mainboard {
                     return None;
                 }
 
-                let neighbors = c.von_neumann().map(|c| c.and_then(|c| self.0.get(c)));
+                let neighbors = c.von_neumann().and_then_each(|c| self.0.get(c));
 
                 // determine if each direction allows and/or requires a trace to leave into it
                 const MUST_POSSIBILITIES: Four<[Trace; 3]> = Four {
@@ -102,13 +102,12 @@ impl Mainboard {
                     left: [Trace::Horizontal, Trace::AboveRight, Trace::BelowRight],
                 };
 
-                let must = neighbors.zip(MUST_POSSIBILITIES).map(|(cell, possibilities)| {
+                let must = neighbors.zip_with(MUST_POSSIBILITIES, |cell, possibilities| {
                     matches!(cell, Some(Cell::Trace(trace)) if possibilities.contains(trace))
                 });
 
-                let can = must
-                    .zip(neighbors)
-                    .map(|(must, cell)| must || cell == Some(&Cell::Damaged));
+                let can =
+                    must.zip_with(neighbors, |must, cell| must || cell == Some(&Cell::Damaged));
 
                 trace!(?c, ?cell, ?must, ?can);
 

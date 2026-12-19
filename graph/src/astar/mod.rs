@@ -250,6 +250,7 @@ where
 /// let output: Output<char> = search('A', get_graph(), h, w, ());
 /// let start: &VertexProperties<char> = &output.vertices[&'A'];
 /// ```
+#[derive(Debug, Clone)]
 pub struct Output<V, P = VertexProperties<V>> {
     pub vertices: HashMap<V, P>,
 }
@@ -268,7 +269,7 @@ pub enum VertexState<V> {
 }
 
 /// Search properties for a vertex with a known path from the start.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct VertexProperties<V> {
     pub predecessor: V,
     pub distance: usize,
